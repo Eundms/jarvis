@@ -2,6 +2,7 @@
 """Install the Jarvis project workflow."""
 import argparse
 import os
+import subprocess
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -81,16 +82,26 @@ def install(source: Path, project: Path, flow: str | None = None) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["init"])
+    parser.add_argument("command", choices=["init", "install-hooks"])
     parser.add_argument("project", nargs="?", type=Path, default=Path.cwd())
-    parser.add_argument("--flow", help="설치할 플로우 이름 (생략하면 전체 설치)")
+    parser.add_argument("--flow", help="init으로 설치할 플로우 이름 (생략하면 전체 설치)")
+    parser.add_argument("--gitleaks", metavar="PATH", help="install-hooks용 Gitleaks 실행 파일")
+    parser.add_argument("--config", type=Path, help="install-hooks용 추가 탐지 규칙 (프로젝트 기준 경로)")
     args = parser.parse_args()
+    if args.command == "init" and (args.config or args.gitleaks):
+        parser.error("--config 및 --gitleaks는 install-hooks에서 사용합니다.")
+    if args.command == "install-hooks" and args.flow:
+        parser.error("--flow는 init에서 사용합니다.")
     project = args.project.expanduser().resolve()
     if not project.is_dir():
         parser.error(f"프로젝트 디렉터리를 찾을 수 없습니다: {project}")
     try:
-        install(Path(__file__).resolve().parent, project, args.flow)
-    except (OSError, ValueError) as error:
+        if args.command == "install-hooks":
+            from jarvis_gitleaks import install as install_hooks
+            install_hooks(project, args.gitleaks, args.config)
+        else:
+            install(Path(__file__).resolve().parent, project, args.flow)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Jarvis 설치 오류: {error}\n")
 
 

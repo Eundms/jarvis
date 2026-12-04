@@ -1,0 +1,22 @@
+title = "VVUE push checks"
+[extend]
+useDefault = true
+
+[[rules]]
+id = "vvue-literal-credential"
+description = "Credential assigned directly in configuration"
+regex = '''(?im)^[ \t]*(?:-[ \t]+)?(?:[A-Z0-9_]*(?:PASSWORD|JWT_SECRET|JWT_KEY|VAPID_PRIVATE|API_KEY|APP_KEY|CLIENT_SECRET)|nexusPassword)[ \t]*[:=][ \t]*["']?([a-z0-9_+/!@%&.:=~-]{3,})["']?[ \t;]*(?:#[^\r\n]*)?$'''
+secretGroup = 1
+
+[[rules]]
+id = "vvue-spring-secret"
+description = "Literal password or secret in Spring configuration"
+path = '''(?i)(?:^|/)application[^/]*\.ya?ml$'''
+regex = '''(?im)^[ \t]*(?:password|secret):[ \t]+["']?([^\s"'${#][^\r\n"'#]*?)["']?[ \t]*(?:#[^\r\n]*)?$'''
+secretGroup = 1
+
+[[rules]]
+id = "vvue-map-key"
+description = "Literal JavaScript map application key"
+regex = '''(?i)(?:appkey|app_key|(?:kakao|maps?)[\w.-]*key)[\s"'=:?&]+([0-9a-f]{32})\b'''
+secretGroup = 1

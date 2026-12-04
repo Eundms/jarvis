@@ -1,51 +1,55 @@
 # Jarvis 개발 워크플로
 
-기능 개발은 GitHub Spec Kit의 명세와 작업 목록을 따라 진행한다. 테스트에서 발견한 문제는 티켓으로 정리하고, 담당 직무가 재현·수정·검증한 결과를 남긴다.
+Jarvis는 개발 목적에 따라 독립된 플로우를 제공한다. 각 플로우가 다음 단계와 종료 조건을 결정하고, 공통 스킬은 검증 결과를 호출한 플로우에 돌려준다.
 
-## 설치
+| 목적 | 진입점 | 실행 흐름 |
+|---|---|---|
+| [이슈 처리](flows/issue/skills/jarvis-issue-workflow/SKILL.md) | `jarvis-issue-workflow` | 발견 → 티켓 작성·분류 → 재현 → 수정 → 검증. 실패하면 수정으로 돌아가고 티켓별 결과를 남긴다. |
+| [기능 개발](flows/feature/skills/jarvis-feature-workflow/SKILL.md) | `jarvis-feature-workflow` | Spec Kit 명세 → 계획 → 작업 → 구현. 명세 대비 누락을 보완하고 인수 시나리오를 검증한다. |
 
-Python 3.10 이상에서 Jarvis 소스의 `jarvis.py`를 실행한다.
+## 설치와 호출
+
+Python 3.10 이상에서 Jarvis 저장소의 스크립트를 실행한다. 대상은 기존 프로젝트 디렉터리다.
 
 ```sh
 python3 jarvis.py init /path/to/project
 ```
 
-Codex와 Claude Code용 프로젝트 스킬, 그리고 Jira 프로젝트 설정을 설치한다. 기본 티켓 대상은 [Jira KAN 보드](https://eundmswork.atlassian.net/jira/software/projects/KAN/boards/2?filter=&groupBy=none)다. vvue(KAN)에서는 기본 업무 유형으로 작업(Task)을 사용한다. 다른 프로젝트는 설치된 `.jarvis/jira.json`을 편집한다. 재실행 시 동일 파일은 재사용하며, 다른 내용의 파일이 있으면 경로를 출력하고 설치를 중단한다.
+플로우 하나만 설치하려면 끝에 `--flow issue` 또는 `--flow feature`를 붙인다. 선택한 플로우와 공통 스킬을 Codex의 `.agents/skills/`와 Claude Code의 `.claude/skills/`에 설치한다. 나중에 다른 플로우를 추가해도 같은 공통 스킬을 재사용한다.
 
-## 기능 개발 · Spec Kit
+Codex 호출 예시는 다음과 같다. Claude Code에서는 이름 앞에 `/`를 쓴다.
 
-Spec Kit을 초기화한 프로젝트에 Jarvis를 설치하면 공식 단계 스킬과 Jarvis의 기능 루프를 함께 사용할 수 있다. 새 Codex 프로젝트의 설치 예시는 다음과 같다.
+```text
+$jarvis-issue-workflow 공유 일정 수정 후 상대 화면에 이전 시간이 남는 문제를 처리해줘
+$jarvis-feature-workflow 공유 일정을 CSV로 내보내는 기능을 만들어줘
+$jarvis-verify 이 티켓의 재현 절차를 현재 작업 트리에서 다시 확인해줘
+```
+
+설치기는 내용이 같은 파일을 재사용한다. 이전 버전이나 로컬 편집본과 내용이 다르면 충돌 경로를 출력하고 쓰기 전에 중단한다. 업그레이드할 때는 그 경로의 변경을 검토한 뒤 새 버전과 병합하거나 기존 파일을 백업해 옮기고 다시 실행한다.
+
+### 이슈 처리 설정
+
+이슈 플로우가 설치하는 `.jarvis/jira.json`에서 프로젝트를 지정한다. 기본값은 vvue 프로젝트의 KAN 보드와 작업(Task) 유형이다. Jira 발행을 요청하면 연결된 Jira 도구 또는 API를 사용한다. [Jira 연동](flows/issue/skills/jarvis-issue-workflow/references/jira.md) · [이슈 작성 예시](flows/issue/examples/couple-calendar.md)
+
+### 기능 개발 설정
+
+대상 프로젝트에 GitHub Spec Kit의 에이전트 통합이 필요하다. 새 Codex 프로젝트는 아래처럼 준비한다.
 
 ```sh
 uv tool install specify-cli
 specify init my-project --integration codex --integration-options=--skills
-python3 jarvis.py init my-project
+python3 jarvis.py init my-project --flow feature
 ```
 
-Claude Code용 새 프로젝트는 두 번째 줄에서 `specify init my-project --integration claude`를 사용한다. 기존 Spec Kit 프로젝트에는 필요한 에이전트 통합을 확인한 후 Jarvis만 설치한다. 기존 코드에 처음 도입할 때는 초기화가 관리 파일을 바꿀 수 있으므로 기존 프로젝트 가이드를 따른다. [Spec Kit 도입 가이드](https://github.github.io/spec-kit/how-to/existing-projects.html)
+Claude Code는 두 번째 줄에 `specify init my-project --integration claude`를 사용한다. 기존 프로젝트에 도입할 때는 초기화가 관리 파일을 변경할 수 있으므로 공식 도입 절차를 따른다. Superpowers가 설치된 환경에서는 원인이 불명확한 테스트 실패를 조사할 때 해당 디버깅 스킬을 활용한다. [Spec Kit 가이드](https://github.github.io/spec-kit/how-to/existing-projects.html) · [Superpowers](https://github.com/obra/superpowers)
 
-Codex에서 `$jarvis-feature-workflow 공유 일정을 CSV로 내보내는 기능을 만들어줘`로 시작한다. Claude Code는 `/jarvis-feature-workflow`를 사용한다. 명세까지만 요청하면 명세를 반환한다. 구현까지 요청하면 Spec Kit의 작업 목록을 실행하고 누락된 작업이 생길 때마다 구현과 검토를 반복한다. [기능 개발 스킬](skills/jarvis-feature-workflow/SKILL.md)
+## 공통 스킬
 
-선택 연동인 Superpowers는 원인을 알 수 없는 테스트 실패를 조사할 때 사용한다. [Superpowers 설치 및 지원 에이전트](https://github.com/obra/superpowers#installation)
+두 플로우는 [jarvis-verify](shared/skills/jarvis-verify/SKILL.md)에 **대상 버전, 시나리오, 기대 결과**를 전달한다. 이슈 플로우는 재현 기록에서, 기능 플로우는 명세의 인수 조건에서 이 입력을 얻는다. 검증은 항목별 실제값, 판정(통과·실패·미실행), 실행 증거를 반환한다. 실패하면 이슈 플로우는 수정을 재개하고 기능 플로우는 해당 구현 작업을 다시 연다.
 
-## 이슈 처리
+## 새 플로우 추가
 
-전체 처리는 `jarvis-issue-workflow`로 시작한다. 각 단계도 독립적으로 호출할 수 있다. 예를 들어 이미 수정된 티켓의 재검증만 요청하려면 Codex에서 `$jarvis-verify`, Claude Code에서 `/jarvis-verify`를 사용하고 티켓과 변경 위치를 전달한다.
-
-| 단계 스킬 | 다음 단계에 전달하는 결과 |
-|---|---|
-| `jarvis-observe` | 시나리오별 관찰 기록 |
-| `jarvis-ticket` | 실패별 티켓 초안 또는 Jira 키 |
-| `jarvis-triage` | 기대 동작, 유형, 담당 직무 |
-| `jarvis-reproduce` | 수정 전 재현 절차와 증거 |
-| `jarvis-fix` | 변경 내용과 검증할 범위 |
-| `jarvis-verify` | 동일 시나리오 및 회귀 검증 결과 |
-| `jarvis-report` | 티켓별 수정 전후 결과와 남은 작업 |
-
-상위 스킬은 티켓마다 결과를 보고 다음 단계를 고른다. 검증에서 실패하면 그 증거를 수정 스킬에 넘기고 변경 후 다시 검증한다. 검증을 통과하거나 진행이 막히면 결과를 기록하고 다음 티켓으로 넘어간다.
-
-- [공통 티켓 양식](skills/jarvis-issue-workflow/assets/ticket.md)
-- [수정 전후 결과표](skills/jarvis-issue-workflow/assets/results.md)
-- [백엔드](skills/jarvis-issue-workflow/references/backend.md) · [프론트엔드](skills/jarvis-issue-workflow/references/frontend.md) · [인프라](skills/jarvis-issue-workflow/references/infrastructure.md)
-- [Jira 연동](skills/jarvis-issue-workflow/references/jira.md)
-- [쀼 적용 예시](examples/couple-calendar.md)
+1. `flows/<이름>/skills/jarvis-<이름>-workflow/SKILL.md`에 진입점을 만든다. 스킬 폴더명과 frontmatter의 `name`을 일치시키고, 시작 조건·단계별 인계·실패 시 돌아갈 곳·종료 조건을 적는다.
+2. 전용 단계는 같은 플로우의 `skills/` 아래에 각각 둔다. 여러 플로우가 같은 입력과 결과를 쓰는 단계는 `shared/skills/`에 한 번 정의하고 스킬 이름으로 호출한다. 모든 스킬 이름은 설치 경로에서 고유해야 한다.
+3. 대상 프로젝트에 복사할 기본 설정이 있으면 `flows/<이름>/project/` 아래에 설치될 상대 경로 그대로 둔다. 설치기는 플로우와 스킬을 디렉터리에서 찾는다.
+4. 위 목록에 목적과 진입점을 적고, 빈 프로젝트에 `python3 jarvis.py init /path/to/project --flow <이름>`으로 설치해 전용 단계와 공통 스킬을 확인한다.

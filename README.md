@@ -1,6 +1,6 @@
 # Jarvis 개발 워크플로
 
-Jarvis는 개발 목적에 따라 독립된 플로우를 제공한다. 각 플로우가 다음 단계와 종료 조건을 결정하고, 공통 스킬은 검증 결과를 호출한 플로우에 돌려준다.
+Codex에서는 `$jarvis-workflow <요청>`, Claude Code에서는 `/jarvis-workflow <요청>`으로 시작한다. 통합 진입점이 작업 목적을 보고 아래 플로우를 선택한 뒤 요청한 단계까지 실행한다. 각 플로우를 이름으로 직접 호출할 수도 있다. [통합 진입점](shared/skills/jarvis-workflow/SKILL.md)
 
 | 목적 | 진입점 | 실행 흐름 |
 |---|---|---|
@@ -16,18 +16,17 @@ Python 3.10 이상에서 Jarvis 저장소의 스크립트를 실행한다. 대�
 python3 jarvis.py init /path/to/project
 ```
 
-플로우 하나만 설치하려면 끝에 `--flow issue`, `--flow feature`, `--flow infra` 중 하나를 붙인다. 선택한 플로우와 공통 스킬을 Codex의 `.agents/skills/`와 Claude Code의 `.claude/skills/`에 설치한다. 나중에 다른 플로우를 추가해도 같은 공통 스킬을 재사용한다.
+플로우 하나만 설치하려면 끝에 `--flow issue`, `--flow feature`, `--flow infra` 중 하나를 붙인다. 선택한 플로우와 통합 진입점, 공통 검증 스킬을 Codex의 `.agents/skills/`와 Claude Code의 `.claude/skills/`에 설치한다. 부분 설치에서도 통합 진입점을 쓸 수 있다. 요청에 맞는 플로우가 빠져 있으면 해당 설치 옵션을 안내한다.
 
-Codex 호출 예시는 다음과 같다. Claude Code에서는 이름 앞에 `/`를 쓴다.
+같은 진입점에 목적과 종료 지점을 적는다.
 
 ```text
-$jarvis-issue-workflow 공유 일정 수정 후 상대 화면에 이전 시간이 남는 문제를 처리해줘
-$jarvis-feature-workflow 공유 일정을 CSV로 내보내는 기능을 만들어줘
-$jarvis-infra-workflow 앱 차트의 환경별 values와 Service 연결을 배포 없이 확인해줘
-$jarvis-verify 이 티켓의 재현 절차를 현재 작업 트리에서 다시 확인해줘
+$jarvis-workflow 일정 수정 후 상대 화면에 이전 시간이 남아. 재현까지만 해줘.
+$jarvis-workflow 공유 일정을 CSV로 내보내고 싶어. 명세까지만 만들어줘.
+$jarvis-workflow 앱 차트의 환경별 values와 Service 연결을 배포 없이 확인해줘.
 ```
 
-설치기는 내용이 같은 파일을 재사용한다. 이전 버전이나 로컬 편집본과 내용이 다르면 충돌 경로를 출력하고 쓰기 전에 중단한다. 업그레이드할 때는 그 경로의 변경을 검토한 뒤 새 버전과 병합하거나 기존 파일을 백업해 옮기고 다시 실행한다.
+기존 프로젝트에도 같은 설치 명령을 다시 실행하면 통합 진입점이 추가된다. 설치기는 내용이 같은 파일을 재사용한다. 이전 버전이나 로컬 편집본과 내용이 다르면 충돌 경로를 출력하고 쓰기 전에 중단한다. 업그레이드할 때는 그 경로의 변경을 검토한 뒤 새 버전과 병합하거나 기존 파일을 백업해 옮기고 다시 실행한다.
 
 ### 이슈 처리 설정
 
@@ -52,6 +51,16 @@ Claude Code는 두 번째 줄에 `specify init my-project --integration claude`�
 ## 공통 스킬
 
 세 플로우는 [jarvis-verify](shared/skills/jarvis-verify/SKILL.md)에 **대상 버전, 시나리오, 기대 결과**를 전달한다. 이슈 플로우는 재현 기록에서, 기능 플로우는 명세의 인수 조건에서, 인프라 플로우는 환경별 릴리스 입력과 기대하는 리소스 관계에서 이 입력을 얻는다. 검증은 항목별 실제값, 판정(통과·실패·미실행), 실행 증거를 반환한다. 실패하면 이슈 플로우는 수정을 재개하고 기능 플로우는 해당 구현 작업을 다시 연다.
+
+## vvue에서 확인한 통합 호출
+
+vvue FE `257d989`와 `k8s-gitops` `4c3e23b`의 분리 사본에 세 플로우를 모두 설치했다. 아래 세 요청을 각각 독립된 Codex 실행에서 `$jarvis-workflow`로 시작했다. 하위 플로우 이름은 요청에 포함하지 않았다.
+
+| 요청 | 선택한 플로우 | 실제 수행 결과와 종료 지점 |
+|---|---|---|
+| “ID가 없는 서로 다른 푸시 두 건이 같은 알림으로 묶이는 것 같아. 원래 소스에서 재현까지만 해줘.” | 이슈 처리 | 원본 워커에서 두 알림이 모두 `vvue-undefined` 태그를 받았다. 서로 다른 ID를 준 대조군은 서로 다른 태그를 받았다. 재현에서 종료했다. |
+| “푸시를 누르면 해당 날짜의 달력이 이미 열린 창을 우선 쓰게 하고 싶어. 인수 조건이 있는 명세까지만 만들어줘.” | 기능 개발 | Spec Kit으로 인수 조건 6개를 담은 `specs/001-reuse-calendar-window/spec.md`를 작성했다. 명세 체크리스트 확인에서 종료했다. |
+| “local 앱 Service가 맞는 Pod를 고르는지 선언 파일로 확인해줘. 클러스터 접속이나 배포 없이.” | 인프라 | Argo CD Application의 차트와 지원 리소스를 함께 읽었다. local values로 Helm lint·렌더링 후 Service 7개의 selector가 각각 의도한 Pod 템플릿만 선택하는 것을 로컬에서 확인했다. |
 
 ## 실행 사례 · vvue 푸시 알림
 
@@ -88,4 +97,5 @@ python3 flows/infra/examples/verify_vvue.py /path/to/k8s-gitops
 1. `flows/<이름>/skills/jarvis-<이름>-workflow/SKILL.md`에 진입점을 만든다. 스킬 폴더명과 frontmatter의 `name`을 일치시키고, 시작 조건·단계별 인계·실패 시 돌아갈 곳·종료 조건을 적는다.
 2. 전용 단계는 같은 플로우의 `skills/` 아래에 각각 둔다. 여러 플로우가 같은 입력과 결과를 쓰는 단계는 `shared/skills/`에 한 번 정의하고 스킬 이름으로 호출한다. 모든 스킬 이름은 설치 경로에서 고유해야 한다.
 3. 대상 프로젝트에 복사할 기본 설정이 있으면 `flows/<이름>/project/` 아래에 설치될 상대 경로 그대로 둔다. 설치기는 플로우와 스킬을 디렉터리에서 찾는다.
-4. 위 목록에 목적과 진입점을 적고, 빈 프로젝트에 `python3 jarvis.py init /path/to/project --flow <이름>`으로 설치해 전용 단계와 공통 스킬을 확인한다.
+4. 통합 진입점의 선택 표에 새 목적·스킬 이름·설치 옵션을 추가하고, 이 README의 목록에 반영한다.
+5. 빈 프로젝트에 `python3 jarvis.py init /path/to/project --flow <이름>`으로 설치해 전용 단계와 공통 스킬을 확인한다.

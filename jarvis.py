@@ -6,13 +6,14 @@ from tempfile import NamedTemporaryFile
 
 
 def install(source: Path, project: Path) -> None:
-    skill = source / "skills" / "jarvis-issue-workflow"
+    skills = source / "skills"
     files = {Path(".jarvis/jira.json"): (source / "config" / "jira.json").read_bytes()}
-    for destination in (".agents", ".claude"):
-        prefix = Path(destination) / "skills" / skill.name
-        for entry in sorted(skill.rglob("*")):
+    for manifest in sorted(skills.glob("jarvis-*/SKILL.md")):
+        for entry in sorted(manifest.parent.rglob("*")):
             if entry.is_file():
-                files[prefix / entry.relative_to(skill)] = entry.read_bytes()
+                contents = entry.read_bytes()
+                for destination in (".agents", ".claude"):
+                    files[Path(destination) / "skills" / entry.relative_to(skills)] = contents
 
     conflicts = []
     pending = []

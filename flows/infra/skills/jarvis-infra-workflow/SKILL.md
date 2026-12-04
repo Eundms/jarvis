@@ -5,6 +5,8 @@ description: Kubernetes GitOps 저장소의 선언, Helm 차트와 환경별 설
 
 # Kubernetes 인프라 검증 루프
 
+VVUE 작업을 직접 시작할 때도 먼저 [공통 Jira 착수·기록 절차](../jarvis-workflow/SKILL.md#vvue-작업-착수와-검증-기록)를 적용하고, 확인한 이슈 키를 아래 단계에 전달한다.
+
 대상 리비전과 환경, 요청한 변경 또는 검증 조건을 확인한다. 읽기 전용 검증 요청은 저장소의 현재 선언을 그대로 입력으로 사용한다. Argo CD Application의 source 또는 sources, 차트 경로, releaseName, destination namespace와 values 적용 순서를 추적한다. Flux 저장소라면 대응하는 소스와 릴리스 선언을 따른다.
 
 | 입력과 목적 | 실행할 단계 스킬 | 검증에 전달할 결과 |

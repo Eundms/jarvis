@@ -23,7 +23,7 @@ def collect_files(source: Path, flow: str | None) -> dict[Path, Path]:
                 raise ValueError(f"중복 스킬 {skill.name}: {owners[skill.name]}, {root}")
             owners[skill.name] = root
             for entry in sorted(skill.rglob("*")):
-                if entry.is_file():
+                if entry.is_file() and "__pycache__" not in entry.parts and entry.suffix != ".pyc":
                     for agent in (".agents", ".claude"):
                         target = Path(agent) / "skills" / skill.name / entry.relative_to(skill)
                         files[target] = entry

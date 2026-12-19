@@ -66,6 +66,23 @@ class QaRoutingTests(unittest.TestCase):
                 {"task": "FE-1", "role": "qa", "ids": ["A4"]},
             ])
 
+    def test_return_only_failed_tasks_to_their_implementation_specialists(self):
+        self.task["required"] = {"A1": "client", "A2": "server", "A3": "schema", "A4": "chart"}
+        self.task["owners"] = {"client": "frontend", "server": "backend",
+                               "schema": "dba", "chart": "devops"}
+        checks = [check("A1", "implementation"), check("A2"), check("A3", "implementation"),
+                  check("A4", "implementation")]
+        for agent in (".agents", ".claude"):
+            self.assertEqual(self.run_route(checks, agent=agent)["assignments"], [
+                {"task": "client", "role": "frontend", "ids": ["A1"]},
+                {"task": "schema", "role": "dba", "ids": ["A3"]},
+                {"task": "chart", "role": "devops", "ids": ["A4"]},
+            ])
+        self.task["owners"]["server"] = "sre"
+        self.run_route(checks, invalid=True)
+        del self.task["owners"]["server"]
+        self.run_route(checks, invalid=True)
+
     def test_verification_only_and_retry_limit(self):
         failures = [check("A1", "implementation"), check("A2")]
         self.task.update(mode="verify")

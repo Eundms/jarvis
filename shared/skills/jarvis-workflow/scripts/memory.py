@@ -8,6 +8,7 @@ import subprocess
 
 from project import database, digest, git, local_file
 from route_qa import has_text, read_object, route
+from team import assign
 
 
 def version(paths):
@@ -37,9 +38,13 @@ def checkpoint(data, previous):
     if previous and (previous["flow"], previous["mode"]) != (data["flow"], data["mode"]):
         raise ValueError("작업의 플로우나 수정 권한을 바꿀 수 없습니다.")
     stage = data["next"]
-    if stage not in ("planner", "architect", "developer", "reproduce", "review", "qa",
+    if stage not in ("planner", "architect", "developer", "reproduce", "diagnose", "consult", "review", "qa",
                      "blocked", "stopped"):
         raise ValueError("알 수 없는 다음 단계입니다.")
+    if data["flow"] == "sre" and stage not in ("diagnose", "consult", "qa", "blocked", "stopped"):
+        raise ValueError("운영 진단 단계만 사용할 수 있습니다.")
+    if stage == "diagnose" and data["flow"] != "sre":
+        raise ValueError("diagnose 단계는 sre 플로우에서 사용합니다.")
     if data["mode"] == "change" and stage == "qa":
         raise ValueError("수정본은 독립 리뷰 통과 후 QA에 전달됩니다.")
     if data["mode"] == "verify" and stage in ("developer", "review"):
@@ -50,17 +55,33 @@ def checkpoint(data, previous):
         raise ValueError("required에 인수 조건 ID와 담당 작업 ID가 필요합니다.")
     if stage in ("review", "qa") and not required:
         raise ValueError("검증할 인수 조건을 지정하세요.")
-    if previous and previous["required"].keys() - required.keys():
-        raise ValueError("재개할 때 기존 필수 시나리오를 유지하세요.")
+    if previous and any(required.get(k) != v for k, v in previous["required"].items()):
+        raise ValueError("재개할 때 기존 필수 시나리오와 작업 ID를 유지하세요.")
+    assignment = assign(data, previous, required)
+    if stage == "consult" and not assignment:
+        raise ValueError("전문가 검토에는 작업 영역이 필요합니다.")
     developers = data.get("developers", [])
     if not isinstance(developers, list) or not all(has_text(d) for d in developers):
         raise ValueError("developers는 구현한 에이전트 ID 목록입니다.")
     if previous:
         developers = sorted(set(previous["developers"]).union(developers))
+    assigned = assignment.get("assignees", {}).values()
+    if data["mode"] == "change":
+        developers = sorted(set(developers).union(assigned))
     if stage == "review" and not developers:
         raise ValueError("리뷰할 변경의 작성자를 지정하세요.")
+    analysts = data.get("analysts", [])
+    if not isinstance(analysts, list) or not all(has_text(a) for a in analysts):
+        raise ValueError("analysts는 진단에 참여한 에이전트 ID 목록입니다.")
+    if previous:
+        analysts = sorted(set(previous.get("analysts", [])).union(analysts))
+    if data["mode"] == "verify":
+        analysts = sorted(set(analysts).union(assigned))
+    if data["flow"] == "sre" and stage == "qa" and not analysts:
+        raise ValueError("독립 검증 전에 진단 담당자의 ID를 기록하세요.")
     return {"flow": data["flow"], "goal": data["goal"], "mode": data["mode"],
             "paths": paths, "next": stage, "required": required, "developers": developers,
+            **assignment, "analysts": analysts,
             "handoff": data["handoff"], "version": version(paths),
             "attempt": previous["attempt"] if previous else 1}
 
@@ -69,8 +90,9 @@ def record(db, job, state, stage, report):
     if stage != state["next"] or state["version"] != version(state["paths"]):
         raise ValueError("단계 또는 작업 파일이 바뀌었습니다. resume으로 다시 확인하세요.")
     actor = report.get("agent")
-    if not has_text(actor) or actor in state["developers"] or actor == state.get("reviewer"):
-        raise ValueError("작성자·리뷰어·QA는 독립된 에이전트 ID를 사용하세요.")
+    if (not has_text(actor) or actor in state["developers"] or actor in state.get("analysts", [])
+            or actor == state.get("reviewer")):
+        raise ValueError("작성자·진단 담당자와 독립된 리뷰어·QA ID를 사용하세요.")
     result = route(state, report)
     for check in report["checks"]:
         if check["status"] != "fail":
@@ -83,6 +105,10 @@ def record(db, job, state, stage, report):
     fields = ("id", "status", "cause", "lesson", "regression", "evidence")
     state["findings"] = [{k: check[k] for k in fields if k in check}
                          for check in report["checks"] if check["status"] != "pass"]
+    if state["flow"] == "sre":
+        state["diagnosis"] = state["handoff"]
+        state["verified"] = {check["id"]: check["evidence"] for check in report["checks"]
+                             if check["status"] == "pass"}
     state["decision"] = result
     state["last_agent"] = actor
     state["last_stage"] = stage

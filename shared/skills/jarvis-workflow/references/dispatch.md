@@ -7,12 +7,28 @@
 3. 명세를 공유한 뒤 QA의 시나리오 준비와 설계처럼 독립된 작업은 병렬로 진행한다. 같은 파일을 수정하거나 브랜치를 전환하는 작업은 순서대로 실행한다. 동시 실행 한도에 도달하면 진행 중인 작업의 결과를 회수하고 빈 자리에서 위임을 재시도한다.
 4. 최초 배정과 각 단계의 인계에 `memory.py save`를 사용한다. 수정 경로가 정해지면 관련 실패 이력과 회귀 조건을 개발·리뷰·QA에 전달한다. 구현 결과가 모이면 [독립 리뷰](../../jarvis-review/SKILL.md)를 별도 에이전트에 배정한다. 리뷰가 통과한 통합 버전만 QA가 검증한다. 검증 전용 요청과 수정 전 재현은 코드 리뷰를 생략한다.
 
+## 직군 배정
+
+조율자가 사용자 목표, 코드 경로와 관측 근거로 작업 영역을 정한다. 최초 범위 확정 시 `memory.py save` 입력에 `work`(작업 ID → 영역), `signals`(추가 자문 근거)를 넣는다. [직군 배정 코드](../scripts/team.py)가 반환한 `team.lead`는 첫 단계 담당이며 전체 조율은 메인 에이전트가 유지한다. `owners`의 담당자와 `team.advisors`의 자문 담당을 요청한 단계에서만 실제 호출한다. 같은 역할의 관련 작업을 묶고, 이미 참여한 역할에는 추가 질문만 전달한다. 파일이 존재한다는 이유만으로 관련 직군을 전부 부르지 않는다.
+
+| 작업 영역 | 담당과 지침 | 추가 자문이 필요한 근거 |
+|---|---|---|
+| `ui` 화면·동선, `web` 브라우저 로직 | [frontend](frontend.md), ui에는 [ux](ux.md) 동참 | `browser` 클라이언트 증상, `user-flow` 화면 흐름 |
+| `api`, `service`, `query` 앱 쿼리 | [backend](backend.md), query에는 [dba](dba.md) 동참 | `application` 앱 예외·트랜잭션 |
+| `schema`, `migration`, `db-health` 상태 진단 | [dba](dba.md) | `database` SQL·락·연결 대기·용량 |
+| `gitops` 배포 선언, `cloud` 공급자 리소스 | [devops](devops.md), [cloud](cloud.md) | `deployment` 배포·Pod 변화, `provider` 공급자 한도·네트워크 |
+| `health` 운영 지표 | [sre](sre.md) | `reliability` 가용성·복구 기준 |
+| 영역 공통 | [기획](planner.md), [설계](architect.md) | `requirements` 요구 충돌, `contract` 계약 변경 |
+| 영역 공통 | [security](security.md), [performance](performance.md), [cost](cost.md) | `access` 인증·권한·민감 정보, `bottleneck` 성능 비교, `spend` 과금 |
+
+예를 들어 `"work":{"W1":"ui","W2":"query","W3":"migration"},"signals":["access"]`이면 프론트·백엔드·DBA가 각각 맡고 UX·보안이 자문한다. W2 쿼리도 W3의 DBA가 함께 검토한다. 자문은 `next: consult`로 저장하고 근거·위험·검증 조건만 받는다. 새 근거가 생기면 기존 작업을 유지하고 영역을 추가한다. `developer`는 구현 단계명이다. 이 단계의 각 담당자에게 [공통 개발 지침](developer.md)과 담당 직군 지침을 함께 준다. 변경은 해당 작업의 지정 로컬 경로에 한정한다. 자문, 운영 진단, 검증 전용에서는 모든 직군이 제품과 운영 환경을 변경할 수 없다.
+
 ## QA 인계
 
 조율자는 [저장 명령](../../jarvis-memory/SKILL.md#단계-인계)의 응답에서 다음 필드를 포함한 작업 입력을 리뷰어와 QA에 차례로 전달한다. `required`는 회귀 항목을 포함한 필수 시나리오 ID를 담당 작업 ID에 연결한다. `version`은 HEAD와 작업 파일에서 계산한다. 검증만 요청받으면 `mode`는 `verify`다.
 
 ```json
-{"mode":"change","attempt":1,"version":"build-42","required":{"A1":"FE-1","A2":"BE-1"}}
+{"mode":"change","attempt":1,"version":"build-42","required":{"A1":"FE-1","A2":"BE-1"},"owners":{"FE-1":"frontend","BE-1":"backend"},"assignees":{"FE-1":"fe-dev-1","BE-1":"be-dev-1"}}
 ```
 
 리뷰어는 변경 근거를 검토하고 QA는 [공통 검증](../../jarvis-verify/SKILL.md)을 실행한다. 각각 실제 에이전트 ID와 독립적으로 확인한 버전, 조건별 기대값·관찰값·증거를 보고한다. `not_run`에는 미실행 이유를 적는다. 실패에는 원인 분류와 예방 요약 및 회귀 방법을 남긴다. 이력에 남는 `evidence`는 비밀값이나 원문 로그를 제외한 파일·줄, 관찰 요약이나 미실행 사유로 작성한다.
@@ -30,12 +46,12 @@
 |---|---|
 | `requirement` | 기획이 요구 충돌을 해소하면 영향받는 설계와 구현을 갱신한다. 사용자 결정이 필요하면 해당 항목을 보류한다. |
 | `design` | 설계가 계약과 작업을 갱신하고 개발이 반영한다. |
-| `implementation` | 해당 작업의 개발 담당자가 실패 시나리오를 재현하고 수정한다. |
+| `implementation` | `required`로 찾은 작업 ID의 `owners` 직군이 재현하고 수정한다. 직군 기록이 없는 이전 작업은 기존 `developer`로 돌아간다. |
 | `test` | QA가 하네스나 테스트 입력을 교정한다. 원래 기대값 변경은 기획의 판단이 필요하다. |
 | `unknown` 또는 `not_run` | 근거가 부족하거나 실행할 수 없는 항목은 차단 사유와 재개 조건을 남긴다. |
 
 ## 결과 처리
 
-- `reassign`이면 반환된 각 `task`와 `role`의 기존 에이전트를 후속 호출한다. 재사용할 수 없으면 같은 역할로 새로 위임한다. 실패한 ID의 기대값·관찰값·증거와 기존 산출물을 함께 넘긴다. 원인이 여러 개면 기획 → 설계 → 개발 → QA 순으로 의존성을 조정하고, 독립적인 수정은 함께 진행한다.
+- `reassign`이면 반환된 각 `task`와 `role`의 기존 에이전트를 후속 호출한다. `agent`가 있으면 해당 ID를 우선 사용한다. 재사용할 수 없으면 같은 역할로 새로 위임하고 `assignees`를 갱신한다. 실패한 ID의 기대값·관찰값·증거와 기존 산출물을 함께 넘긴다. 원인이 여러 개면 기획 → 설계 → 개발 → QA 순으로 의존성을 조정하고, 독립적인 수정은 함께 진행한다.
 - 수정 뒤에는 새 버전을 저장해 리뷰와 QA에 필수 시나리오 전체를 돌려보낸다. 새 근거나 변경 없이 같은 실패가 반복되면 중단한다. 재배정은 자동으로 집계하며 리뷰와 QA 합계 최대 두 번이다. 재배정과 함께 반환된 `blocked` 항목도 다음 회차에 유지한다.
 - `passed`이면 응답의 `next`를 따른다. 리뷰 통과 시 `qa`, QA 통과 시 `done`이다. `report`는 검증 전용 요청의 미통과 결과, `blocked`는 추가 입력이나 환경이 필요한 상태다. 이 둘은 실패·미실행과 재개 조건을 보고하고 종료한다.

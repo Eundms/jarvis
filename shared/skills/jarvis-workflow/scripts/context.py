@@ -44,8 +44,15 @@ def categories(path):
             name.startswith(("tailwind.config.", "globals.", "theme.", "tokens.", "palette."))):
         yield "design-system"
     if (dirs & {"apis", "api", "controllers", "controller", "contracts", "proto"} or
-            name.startswith(("openapi", "swagger")) or name.endswith((".proto", ".graphql"))):
+            name.startswith(("openapi", "swagger")) or name.endswith((".proto", ".graphql", "controller.java"))):
         yield "api-contracts"
+    if (dirs & {"migration", "migrations", "repository", "repositories", "prisma"} or
+            name in {"schema.sql", "schema.rb"} or name.endswith("repository.java")):
+        yield "database"
+    if (dirs & {"monitoring", "observability", "grafana", "prometheus", "alerts"}
+            or any(d.endswith("-monitoring") for d in dirs)
+            or name.startswith(("prometheus.", "otel-collector.", "alertmanager."))):
+        yield "observability"
     if (name in {"readme.md", "agents.md", "claude.md", "contributing.md", "constitution.md",
                  ".editorconfig", "tsconfig.json"} or name.startswith((".eslint", "eslint.", ".prettier"))):
         yield "conventions"

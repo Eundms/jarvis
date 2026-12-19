@@ -1,4 +1,4 @@
-# Jarvis 개발 워크플로
+# Jarvis 개발·운영 워크플로
 
 Codex에서는 `$jarvis-workflow <요청>`, Claude Code에서는 `/jarvis-workflow <요청>`으로 시작한다. 조율자가 플로우를 선택하고 필요한 역할에 작업을 배정한다. 요청한 단계까지 실행한 뒤 검증 결과와 재작업 내역을 보고한다. [통합 진입점](shared/skills/jarvis-workflow/SKILL.md)
 
@@ -7,6 +7,7 @@ Codex에서는 `$jarvis-workflow <요청>`, Claude Code에서는 `/jarvis-workfl
 | [이슈 처리](flows/issue/skills/jarvis-issue-workflow/SKILL.md) | `jarvis-issue-workflow` | 발견 → 티켓 작성·분류 → 재현 → 수정 → 검증. 실패하면 수정으로 돌아가고 티켓별 결과를 남긴다. |
 | [기능 개발](flows/feature/skills/jarvis-feature-workflow/SKILL.md) | `jarvis-feature-workflow` | Spec Kit 명세 → 계획 → 작업 → 구현. 명세 대비 누락을 보완하고 인수 시나리오를 검증한다. |
 | [인프라](flows/infra/skills/jarvis-infra-workflow/SKILL.md) | `jarvis-infra-workflow` | 배포 선언에서 환경별 입력을 찾아 Kubernetes 전문 스킬로 검토하고, 공통 검증 스킬로 로컬 렌더링 결과를 확인한다. |
+| [운영 진단](flows/sre/skills/jarvis-sre-workflow/SKILL.md) | `jarvis-sre-workflow` | SRE가 영향과 시점을 확인하고 관련 직군과 원인 후보를 좁힌다. 별도 QA가 근거를 확인한 뒤 완화안과 미확인 항목을 보고한다. |
 
 ## 설치와 호출
 
@@ -16,7 +17,7 @@ Python 3.10 이상에서 Jarvis 저장소의 스크립트를 실행한다. 대�
 python3 jarvis.py init /path/to/project
 ```
 
-플로우 하나만 설치하려면 끝에 `--flow issue`, `--flow feature`, `--flow infra` 중 하나를 붙인다. 선택한 플로우와 통합 진입점, 맥락·작업 기록·리뷰·검증 스킬을 Codex의 `.agents/skills/`와 Claude Code의 `.claude/skills/`에 설치한다. 부분 설치에서도 통합 진입점을 쓸 수 있다. 요청에 맞는 플로우가 빠져 있으면 해당 설치 옵션을 안내한다.
+플로우 하나만 설치하려면 끝에 `--flow issue`, `--flow feature`, `--flow infra`, `--flow sre` 중 하나를 붙인다. 선택한 플로우와 통합 진입점, 공통 직군 지침, DB·맥락·작업 기록·리뷰·검증 스킬을 Codex의 `.agents/skills/`와 Claude Code의 `.claude/skills/`에 설치한다. 부분 설치에서도 통합 진입점을 쓸 수 있다. 요청에 맞는 플로우가 빠져 있으면 해당 설치 옵션을 안내한다.
 
 같은 진입점에 목적과 종료 지점을 적는다.
 
@@ -24,6 +25,7 @@ python3 jarvis.py init /path/to/project
 $jarvis-workflow 일정 수정 후 상대 화면에 이전 시간이 남아. 재현까지만 해줘.
 $jarvis-workflow 공유 일정을 CSV로 내보내고 싶어. 명세까지만 만들어줘.
 $jarvis-workflow 앱 차트의 환경별 values와 Service 연결을 배포 없이 확인해줘.
+$jarvis-workflow 알림 쓰기 오류가 늘었어. 첨부한 지표와 코드로 원인 후보와 회복 여부를 확인해줘.
 ```
 
 기존 프로젝트에도 같은 설치 명령을 다시 실행하면 통합 진입점이 추가된다. 설치기는 내용이 같은 파일을 재사용한다. 이전 버전이나 로컬 편집본과 내용이 다르면 충돌 경로를 출력하고 쓰기 전에 중단한다. 업그레이드할 때는 그 경로의 변경을 검토한 뒤 새 버전과 병합하거나 기존 파일을 백업해 옮기고 다시 실행한다.
@@ -66,11 +68,38 @@ $jarvis-workflow 달력 알림을 누르면 해당 날짜가 이미 열린 창�
 |---|---|---|
 | [기획](shared/skills/jarvis-workflow/references/planner.md) | 요구사항과 예외를 명세화 | `spec.md`와 ID가 붙은 인수 조건 |
 | [설계](shared/skills/jarvis-workflow/references/architect.md) | 계약, 작업 범위, 선후 관계 결정 | `plan.md`, `tasks.md`, 조건별 담당 작업 ID |
-| [개발](shared/skills/jarvis-workflow/references/developer.md) | 할당된 범위의 구현, 자체 테스트, 명세 대비 누락 확인 | 변경 경로와 검증 대상 버전 |
+| [직군별 개발](shared/skills/jarvis-workflow/references/developer.md) | 작업별 구현, 자체 테스트, 명세 대비 누락 확인 | 변경 경로와 검증 대상 버전 |
 | [리뷰](shared/skills/jarvis-review/SKILL.md) | 계약 위반, 회귀 위험, 권한 경계와 테스트 누락 검토 | 조건별 판정과 근거, 실패 시 예방 방법 |
 | [QA](shared/skills/jarvis-workflow/references/qa.md) | 명세 확정 직후 설계와 병렬로 시나리오 준비, 구현 후 `jarvis-verify` 실행 | 조건별 기대값·관찰값·증거와 실패 원인 |
 
-이슈는 QA의 재현에서 시작해 필요할 때 기획·설계를 부른다. 인프라 검증은 설계가 릴리스 입력을 추적하고 QA가 로컬에서 확인한다. 검증만 요청하면 실패를 보고하고 종료한다. 각 플로우를 이름으로 직접 호출해 기존 단계별 절차를 실행할 수도 있다.
+### 어떤 직군이 참여하나
+
+조율자가 요청과 프로젝트 근거를 보고 작업을 나누면 [직군 배정 코드](shared/skills/jarvis-workflow/scripts/team.py)가 담당자와 추가 자문 역할을 정한다. 사용자는 직군명이나 작업 ID를 미리 정할 필요가 없다.
+
+| 작업 또는 관측 근거 | 담당 범위 |
+|---|---|
+| 화면·브라우저 동작 | [프론트엔드](shared/skills/jarvis-workflow/references/frontend.md)가 공용 컴포넌트와 팔레트를 확인한다. 화면 흐름을 설계할 때 [UI/UX](shared/skills/jarvis-workflow/references/ux.md)가 참여한다. |
+| API·비즈니스 로직·앱 쿼리 | [백엔드](shared/skills/jarvis-workflow/references/backend.md)가 맡고 앱 쿼리는 [DBA](shared/skills/jarvis-workflow/references/dba.md)가 함께 살핀다. |
+| 스키마·마이그레이션·DB 상태 | DBA가 [쿼리·인덱스](shared/skills/jarvis-db-query/SKILL.md), [이행·복구 계획](shared/skills/jarvis-db-change/SKILL.md), [잠금·연결·용량](shared/skills/jarvis-db-health/SKILL.md) 중 필요한 단계만 실행한다. 변경 요청에서만 지정된 로컬 DB 파일을 수정한다. |
+| 배포·클라우드 선언 | [DevOps](shared/skills/jarvis-workflow/references/devops.md)가 배포 입력과 선언을 맡고, 공급자 리소스는 [클라우드 담당](shared/skills/jarvis-workflow/references/cloud.md)이 검토한다. |
+| 운영 장애·지연 | [SRE](shared/skills/jarvis-workflow/references/sre.md)가 영향을 분석하고 증거에 따라 DBA·백엔드·DevOps 등을 호출하도록 조율자에게 요청한다. |
+| 접근 제어·병목·비용 | 해당 근거가 있을 때 [보안](shared/skills/jarvis-workflow/references/security.md), [성능](shared/skills/jarvis-workflow/references/performance.md), [비용](shared/skills/jarvis-workflow/references/cost.md) 담당자가 자문한다. |
+
+예를 들어 화면·앱 쿼리·마이그레이션이 필요한 기능이라면 조율자가 다음처럼 [작업 인계](shared/skills/jarvis-memory/SKILL.md)에 배정 정보를 넣는다.
+
+```json
+{
+  "work": {"W1": "ui", "W2": "query", "W3": "migration"},
+  "required": {"화면": "W1", "조회": "W2", "기존데이터": "W3"},
+  "signals": ["access"]
+}
+```
+
+`owners`는 W1 프론트, W2 백엔드, W3 DBA다. DBA가 W2의 쿼리도 검토한다. UI/UX와 보안은 자문만 맡는다. 실제 호출 후 조율자는 `assignees`에 작업별 에이전트 ID를 저장한다. 조회 구현만 실패하면 W2의 백엔드 에이전트에게 돌아가며, 해당 세션이 끝났다면 같은 직군에 인계한다. 직군 정보가 없는 이전 기록도 기존 개발 담당자로 재개할 수 있다.
+
+### 검증과 재배정
+
+이슈는 QA의 재현에서 시작해 필요할 때 기획·설계를 부른다. 인프라 검증은 설계와 DevOps가 릴리스 입력을 추적하고 QA가 로컬에서 확인한다. 검증만 요청하면 실패를 보고하고 종료한다. 각 플로우를 이름으로 직접 호출해 기존 단계별 절차를 실행할 수도 있다.
 
 리뷰 또는 QA에서 실패하면 조율자는 **요구사항 충돌은 기획, 계약 오류는 설계, 구현 결함은 해당 작업의 개발 담당자, 테스트 오류는 QA**에 돌려보낸다. 예를 들어 A1만 구현 결함으로 실패하면 A1의 증거를 담당자에게 전달하고, 수정 후에는 A1과 나머지 필수 회귀 항목을 새 버전에서 다시 확인한다. 미실행 항목이 있거나 이전 버전의 결과가 섞이면 완료할 수 없다. 같은 실패에 새 근거가 없으면 중단하고, 자동 재배정은 리뷰와 QA를 합쳐 요청당 최대 두 번 수행한다. [인계 형식과 판정 절차](shared/skills/jarvis-workflow/references/dispatch.md)
 
@@ -130,11 +159,32 @@ Claude Code는 두 번째 줄에 `specify init my-project --integration claude`�
 
 `python3 jarvis.py init /path/to/k8s-gitops --flow infra`로 설치한다. `kubernetes-operations`의 GitOps·Helm·매니페스트·보안 정책 스킬 네 개와 각 참고 파일을 검증한 커밋으로 고정해 함께 배포한다. Jarvis는 작업에 해당하는 스킬을 선택하고 환경별 검증을 `jarvis-verify`에 넘긴다. 검증 시점에는 클러스터 연결이나 GitOps 푸시 없이 로컬 선언과 렌더링 결과를 사용한다. [업스트림 e66c24f](https://github.com/wshobson/agents/tree/e66c24f24d475dff3d34cc3042038b4003ced44e/plugins/kubernetes-operations) · [MIT 라이선스](flows/infra/project/.jarvis/licenses/kubernetes-operations.txt)
 
+### 운영 진단 설정
+
+`python3 jarvis.py init /path/to/project --flow sre`로 진단만 설치할 수 있다. 시간대와 대상 환경이 명시된 비식별 관측 자료를 준비한다. [영향 확인](flows/sre/skills/jarvis-sre-triage/SKILL.md) → [원인 분석](flows/sre/skills/jarvis-sre-diagnose/SKILL.md) → 독립 QA → [결과 인계](flows/sre/skills/jarvis-sre-report/SKILL.md) 순서다.
+
+운영 진단은 요청할 때 실행하며 `verify`로만 저장된다. 운영 SQL 실행, 재시작, 배포, 알림 발송, Jira 변경은 수행하지 않는다. QA는 진단 참여자와 분리한다. 후속 관측 자료가 없으면 회복 여부는 미확인으로 남긴다. 기존 진단을 다시 열면 `diagnosis`에서 진단 요약, `verified`와 `findings`에서 통과 근거와 남은 문제를 볼 수 있다. 로컬 수정 요청은 새 작업으로 분리한다.
+
 ## 공통 스킬
 
-세 플로우는 [jarvis-verify](shared/skills/jarvis-verify/SKILL.md)에 **대상 버전, 시나리오, 기대 결과**를 전달한다. 이슈 플로우는 재현 기록에서, 기능 플로우는 명세의 인수 조건에서, 인프라 플로우는 환경별 릴리스 입력과 기대하는 리소스 관계에서 이 입력을 얻는다. 검증은 항목별 실제값, 판정(통과·실패·미실행), 실행 증거를 반환한다. 프론트 하네스에서는 실제 화면의 공용 컴포넌트와 프로젝트 색상 팔레트 적용 여부도 확인한다.
+네 플로우는 [jarvis-verify](shared/skills/jarvis-verify/SKILL.md)에 **대상 버전, 시나리오, 기대 결과**를 전달한다. 이슈는 재현 기록, 기능은 명세의 인수 조건, 인프라는 환경별 릴리스 입력과 리소스 관계, 운영 진단은 관측 구간과 검증할 주장을 사용한다. 검증은 항목별 실제값, 판정(통과·실패·미실행), 실행 증거를 반환한다. 프론트 하네스에서는 실제 화면의 공용 컴포넌트와 프로젝트 색상 팔레트 적용 여부도 확인한다.
 
 ## vvue에서 확인한 에이전트 분업
+
+### 직군 선택과 모의 장애 진단
+
+백엔드 `05c4a36`의 분리 사본에서 [합성 지표](flows/sre/examples/LOCAL-OPS-1.md)를 `sample/LOCAL-OPS-1.md`로 복사해 아래 요청을 실행했다. 실제 운영 장애나 고객 데이터는 사용하지 않았다.
+
+```text
+$jarvis-workflow 알림 쓰기가 11시 10분부터 느려지고 오류가 늘었어.
+sample/LOCAL-OPS-1.md랑 이 사본의 코드를 보고 영향, 원인 후보, 지금 회복했는지까지 확인해줘. 변경은 하지 마.
+```
+
+1. SRE가 10분 구간 두 개를 비교했다. 5xx 비율은 6/1,200건(0.5%)에서 75/1,250건(6%)으로, 응답 p95는 190ms에서 2,450ms로 늘었다.
+2. DBA가 연결 풀 대기와 잠금 지표를, 백엔드가 알림 쓰기의 조건부 잠금 경로를 확인했다. 성능 담당은 집계만으로 알 수 없는 부분을 검토했다. 연결 획득 지연이 늘었지만 특정 SQL이나 교착을 원인으로 확정할 근거는 없었다.
+3. 독립 QA가 공통 검증으로 영향·DB·코드 경로·인과 해석 4건을 확인했다. 11시 20분 이후 자료가 없어 회복 여부는 `not_run`으로 남았다. `LOCAL-OPS-1`은 `reported`로 종료됐고 수정 재배정은 없었다. 단독 설치본에서 같은 인계와 QA 결과를 재생해 진단 요약과 검증 근거가 유지되는 것도 확인했다.
+
+프론트 `30fdee0`에서는 이전 알림 워커 수정본 두 개와 QA 기록을 재생했다. Node 테스트에서 첫 수정본의 빈 ID 처리만 실패해 `T2`가 `frontend`로 돌아갔고 두 번째 수정본은 4/4 통과했다. `k8s-gitops` `1132fab`에서는 `gitops` 작업의 `devops` 배정을 확인하고 [로컬 Helm 검사](flows/infra/examples/verify_vvue.py)를 실행했다. 앱과 모니터링 차트가 local·staging에서 각각 리소스 7개와 12개를 렌더링했고 셀렉터 검사도 통과했다. 배포는 실행하지 않았다.
 
 ### 중단한 리뷰 재개와 실패 이력
 
@@ -204,5 +254,5 @@ python3 flows/infra/examples/verify_vvue.py /path/to/k8s-gitops
 1. `flows/<이름>/skills/jarvis-<이름>-workflow/SKILL.md`에 진입점을 만든다. 스킬 폴더명과 frontmatter의 `name`을 일치시키고, 시작 조건·단계별 인계·실패 시 돌아갈 곳·종료 조건을 적는다.
 2. 전용 단계는 같은 플로우의 `skills/` 아래에 각각 둔다. 여러 플로우가 같은 입력과 결과를 쓰는 단계는 `shared/skills/`에 한 번 정의하고 스킬 이름으로 호출한다. 모든 스킬 이름은 설치 경로에서 고유해야 한다.
 3. 대상 프로젝트에 복사할 기본 설정이 있으면 `flows/<이름>/project/` 아래에 설치될 상대 경로 그대로 둔다. 설치기는 플로우와 스킬을 디렉터리에서 찾는다.
-4. 통합 진입점에 새 목적·스킬 이름·설치 옵션과 단계별 역할 배정을 추가하고, 이 README의 목록에 반영한다.
+4. 통합 진입점에 새 목적·스킬 이름·설치 옵션과 단계별 역할 배정을 추가하고, [team.py](shared/skills/jarvis-workflow/scripts/team.py)의 `LEADS`에 첫 담당을 등록한다. 새 직군은 `references/<직군>.md`와 `DOMAINS` 또는 `SIGNALS`에 추가하고 [배정표](shared/skills/jarvis-workflow/references/dispatch.md)와 이 README에 반영한다.
 5. 빈 프로젝트에 `python3 jarvis.py init /path/to/project --flow <이름>`으로 설치해 전용 단계와 공통 스킬을 확인한다.

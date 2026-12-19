@@ -25,7 +25,7 @@ python3 -B "$M" recall public/push-notifications.js harness
 ```json
 {"flow":"issue","mode":"change","goal":"알림 태그 수정","next":"review",
  "paths":["public/push-notifications.js","harness/push-tag.test.cjs"],
- "required":{"A1":"PUSH-1"},"developers":["dev-1"],
+ "work":{"PUSH-1":"web"},"required":{"A1":"PUSH-1"},"assignees":{"PUSH-1":"dev-1"},
  "handoff":"PUSH-1 구현 완료. ID가 누락되는 입력을 검토한다."}
 ```
 
@@ -37,7 +37,10 @@ python3 -B "$M" qa LOCAL-1 qa.json --rev 2
 
 새 작업은 `--rev 0`, 이후에는 **직전 응답의 rev**를 사용한다. 충돌 시 `resume`으로 다른 실행의 결과를 읽는다. 위 명령은 첫 인계가 리뷰이고 재배정 없이 통과한 예다. `save`의 출력이 검증용 작업 입력이다. `attempt`는 리뷰와 QA를 합산해 재배정 시 자동 증가한다.
 
-- `next`는 다음 담당 단계(`planner`, `architect`, `reproduce`, `developer`)나 `blocked`, 요청한 지점까지 끝낸 `stopped`로 저장한다. 검토 전에 필수 조건과 담당 작업 ID를 확정한다.
+- `next`는 다음 담당 단계(`planner`, `architect`, `reproduce`, `diagnose`, `consult`, `developer`)나 `blocked`, 요청한 지점까지 끝낸 `stopped`로 저장한다. 검토 전에 필수 조건과 담당 작업 ID를 확정한다.
+- 작업을 나누는 즉시 [직군 배정표](../jarvis-workflow/references/dispatch.md#직군-배정)에 따라 `work`와 필요시 `signals`를 지정한다. 이후 생략하면 저장된 배정을 재사용한다. `required`는 매번 기존 ID 연결을 유지한다. 응답에서 `team`, `owners`를 확인한다.
+- 실제 호출 후 `assignees`에 작업 ID별 담당 에이전트 ID를 기록한다. 담당자가 바뀌면 해당 항목만 갱신한다. 이전 담당자까지 변경 모드에서는 `developers`, 검증 전용에서는 `analysts`에 자동 포함된다. 추가 작성자·진단자는 각 목록에 따로 기록한다.
+- `flow: sre`는 항상 `mode: verify`다. `next: diagnose`로 시작하고 `next: qa` 전에 `analysts`에 진단 참여자의 실제 ID를 기록한다. 진단 참여자는 같은 작업의 QA를 맡을 수 없다. QA에 전달할 `handoff`에는 익명화한 진단 요약과 한계를 적는다. 종료 후 `resume`에서 이 요약은 `diagnosis`, 통과 근거는 `verified`, 미통과 근거는 `findings`로 확인한다.
 - 수정본은 `mode: change`, `next: review`, 실제 작성자 ID 목록 `developers`로 저장한다. 리뷰 통과 시 자동으로 `qa`가 열린다. 검증 전용은 `mode: verify`, `next: qa`로 시작한다.
 - [리뷰·QA 인계 규격](../jarvis-workflow/references/dispatch.md#qa-인계)으로 받은 보고서를 해당 명령에 전달한다. `reassign`은 실패 담당자에게 인계한다. 수정 후 `save`로 다시 리뷰부터 진행한다. `done`은 검증 통과, `reported`는 검증 전용 미통과다.
 

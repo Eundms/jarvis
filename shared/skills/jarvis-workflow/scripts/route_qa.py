@@ -3,6 +3,8 @@ import argparse
 import json
 from pathlib import Path
 
+from team import validate_assignees, validate_owners
+
 
 OWNERS = {
     "requirement": "planner",
@@ -30,6 +32,11 @@ def route(task, report):
     ):
         raise ValueError("required에 필수 시나리오와 담당 작업 ID를 지정하세요.")
 
+    owners = task.get("owners", {})
+    if "owners" in task:
+        validate_owners(owners, required, mode)
+    assignees = task.get("assignees", {})
+    validate_assignees(assignees, owners)
     checks = report.get("checks")
     if not isinstance(checks, list):
         raise ValueError("QA 결과 checks 배열이 필요합니다.")
@@ -61,7 +68,10 @@ def route(task, report):
         elif attempt >= MAX_ATTEMPTS:
             blocked[key] = "retry_limit"
         else:
-            assignments.setdefault((required[key], OWNERS[cause]), []).append(key)
+            role = OWNERS[cause]
+            if cause == "implementation":
+                role = owners.get(required[key], role)
+            assignments.setdefault((required[key], role), []).append(key)
 
     if remaining:
         raise ValueError(f"필수 시나리오 결과 누락: {sorted(remaining)}")
@@ -70,14 +80,13 @@ def route(task, report):
         decision = "reassign"
     elif blocked:
         decision = "report" if mode == "verify" else "blocked"
-    return {
-        "decision": decision,
-        "assignments": [
-            {"task": task_id, "role": role, "ids": ids}
-            for (task_id, role), ids in assignments.items()
-        ],
-        "blocked": blocked,
-    }
+    handoffs = []
+    for (task_id, role), ids in assignments.items():
+        item = {"task": task_id, "role": role, "ids": ids}
+        if task_id in assignees and owners[task_id] == role:
+            item["agent"] = assignees[task_id]
+        handoffs.append(item)
+    return {"decision": decision, "assignments": handoffs, "blocked": blocked}
 
 
 def read_object(path):

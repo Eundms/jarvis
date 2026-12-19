@@ -92,6 +92,119 @@ class WorkflowStateTests(unittest.TestCase):
         self.assertEqual(failed["next"], "reported")
         self.assertFalse(failed["decision"]["assignments"])
 
+    def test_specialists_persist_across_clients_and_failed_review(self):
+        task = dict(self.handoff, flow="feature", work={"W1": "ui", "W2": "query", "W3": "migration"},
+                    assignees={"W1": "web-1", "W2": "api-1", "W3": "data-1"},
+                    required={"A": "W2"}, signals=["access", "database", "access"])
+        state = self.submit("save", 0, task)
+        self.assertEqual(state["owners"], {"W1": "frontend", "W2": "backend", "W3": "dba"})
+        self.assertEqual(state["team"], {"lead": "planner", "advisors": ["security", "ux"]})
+        self.submit("review", 1, self.report(state, "data-1"), reject=True)
+        failed = self.submit("review", 1, self.report(state, "reviewer", fail=True), agent=".claude")
+        self.assertEqual(failed["decision"]["assignments"],
+                         [{"task": "W2", "role": "backend", "agent": "api-1", "ids": ["A"]}])
+        self.submit("save", 2, dict(task, required={"A": "W3"}), reject=True)
+        self.submit("save", 2, dict(task, work={"W2": "web"}), reject=True)
+        self.submit("save", 2, dict(task, work=None), reject=True)
+        self.file.write_text("fixed")
+        del task["work"], task["signals"]
+        task["assignees"] = {"W2": "api-2"}
+        saved = self.submit("save", 2, task)
+        self.assertEqual(saved["owners"], state["owners"])
+        self.assertEqual(saved["team"], state["team"])
+        self.assertEqual(saved["assignees"]["W1"], "web-1")
+        self.submit("review", 3, self.report(saved, "api-1"), reject=True)
+        reviewed = self.submit("review", 3, self.report(saved, "r"))
+        failed = self.submit("qa", 4, self.report(reviewed, "qa", fail=True))
+        self.assertEqual(failed["decision"]["assignments"][0]["role"], "backend")
+        self.assertEqual(failed["decision"]["assignments"][0]["agent"], "api-2")
+
+    def test_query_calls_dba_but_an_unrelated_request_does_not(self):
+        task = dict(self.handoff, next="consult", work={"FE": "query"})
+        state = self.submit("save", 0, task)
+        self.assertEqual(state["owners"], {"FE": "backend"})
+        self.assertEqual(state["team"], {"lead": "qa", "advisors": ["dba"]})
+        state = self.cli("save", "separate", "--rev", "0", data=dict(task, work={"FE": "web"}))
+        self.assertEqual(state["owners"], {"FE": "frontend"})
+        self.assertEqual(state["team"]["advisors"], [])
+
+    def test_bad_assignment_cannot_fall_back_to_generic_developer(self):
+        for invalid in ({"work": {}}, {"work": {"other": "api"}}, {"work": {"FE": "qa"}},
+                        {"work": {"FE": "db-health"}}, {"work": {"FE": "web"}, "signals": ["bad"]},
+                        {"work": {"FE": "api"}, "owners": {"FE": "frontend"}},
+                        {"work": {"FE": "api"}, "assignees": {"unknown": "dev"}}):
+            with self.subTest(invalid=invalid):
+                self.submit("save", 0, dict(self.handoff, **invalid), reject=True)
+
+    def test_ops_diagnosis_requires_independent_qa_and_never_opens_a_fix(self):
+        install(Path(__file__).resolve().parents[1], self.root, "sre")
+        task = dict(self.handoff, flow="sre", mode="verify", next="diagnose",
+                    work={"OBS": "health"}, developers=[], required={"A": "OBS"})
+        self.submit("save", 0, dict(task, mode="change", work={"OBS": "api"}), reject=True)
+        self.submit("save", 0, dict(task, next="developer"), reject=True)
+        self.submit("save", 0, dict(task, next="qa"), reject=True)
+        self.assertEqual(self.submit("save", 0, task)["team"], {"lead": "sre", "advisors": []})
+        task.update(next="consult", work={"OBS": "health", "B": "db-health"},
+                    signals=["database", "application"], analysts=["ops"])
+        consulted = self.submit("save", 1, task)
+        self.assertEqual(consulted["owners"], {"OBS": "sre", "B": "dba"})
+        self.assertEqual(consulted["team"]["advisors"], ["backend"])
+        saved = self.submit("save", 2, dict(task, next="qa", analysts=["db", "app"]))
+        for analyst in ("ops", "db", "app"):
+            self.submit("qa", 3, self.report(saved, analyst), reject=True)
+        done = self.submit("qa", 3, self.report(saved, "qa", fail=True))
+        self.assertEqual(done["next"], "reported")
+        self.assertFalse(done["decision"]["assignments"])
+        self.assertEqual(self.cli("resume", "job", agent=".claude")["next"], "reported")
+
+    def test_standalone_sre_install_includes_all_roles_and_steps_in_both_clients(self):
+        project = self.root / "ops"
+        project.mkdir()
+        source = Path(__file__).resolve().parents[1]
+        install(source, project, "sre")
+        install(source, project, "sre")
+        for client in (".agents", ".claude"):
+            skills = project / client / "skills"
+            self.assertFalse((skills / "jarvis-issue-workflow").exists())
+            for stage in ("sre-workflow", "sre-triage", "sre-diagnose", "sre-report",
+                          "db-health", "db-change", "db-query", "verify", "memory"):
+                self.assertTrue((skills / f"jarvis-{stage}" / "SKILL.md").is_file())
+            scripts = skills / "jarvis-workflow/scripts"
+            result = subprocess.run([sys.executable, "-B", "-c",
+                                     "import team, json; print(json.dumps(sorted("
+                                     "set(team.LEADS.values()) | set(team.SIGNALS.values()) | "
+                                     "{r for roles in team.DOMAINS.values() for r in roles})))"],
+                                    cwd=scripts, check=True, text=True, capture_output=True)
+            for role in json.loads(result.stdout):
+                self.assertTrue((scripts.parent / "references" / f"{role}.md").is_file())
+
+    def test_ops_close_retains_summary_and_scoped_evidence_without_raw_observations(self):
+        task = dict(self.handoff, flow="sre", mode="verify", next="qa", developers=[],
+                    handoff="Elevated waits. Recovery unknown.", work={"OBS": "health"},
+                    assignees={"OBS": "sre-1"}, required={"A": "OBS", "recovery": "OBS"})
+        saved = self.submit("save", 0, task)
+        report = self.report(saved, "qa")
+        report["checks"][0].update(actual="raw observation", evidence="sample.md line 10")
+        report["checks"].append({"id": "recovery", "status": "not_run", "evidence": "no later sample"})
+        self.submit("qa", 1, report)
+        state = self.cli("resume", "job", agent=".claude")
+        self.assertEqual(state["next"], "reported")
+        self.assertEqual(state["diagnosis"], task["handoff"])
+        self.assertEqual(state["verified"], {"A": "sample.md line 10"})
+        self.assertEqual(state["findings"], [report["checks"][1]])
+        self.assertNotIn("raw observation", json.dumps(state))
+
+    def test_database_and_monitoring_sources_are_discoverable(self):
+        for path in ("db/migration/V1.sql", "src/EventRepository.java", "src/EventController.java",
+                     "charts/app-monitoring/values.yaml", "monitoring/secret.yaml"):
+            file = self.root / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("example")
+        sources = self.cli(script="context")["sources"]
+        self.assertEqual(sources["database"], ["db/migration/V1.sql", "src/EventRepository.java"])
+        self.assertEqual(sources["observability"], ["charts/app-monitoring/values.yaml"])
+        self.assertEqual(sources["api-contracts"], ["src/EventController.java"])
+
     def test_index_updates_only_affected_summaries_and_skips_private_files(self):
         (self.root / "components").mkdir()
         (self.root / "components/Button.tsx").write_text("button")

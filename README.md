@@ -1,208 +1,104 @@
 # Jarvis 개발 워크플로
 
-Codex에서는 `$jarvis-workflow <요청>`, Claude Code에서는 `/jarvis-workflow <요청>`으로 시작한다. 조율자가 플로우를 선택하고 필요한 역할에 작업을 배정한다. 요청한 단계까지 실행한 뒤 검증 결과와 재작업 내역을 보고한다. [통합 진입점](shared/skills/jarvis-workflow/SKILL.md)
+Jarvis는 Codex와 Claude Code에서 **버그 재현, 기능 개발, Kubernetes 검증**을 같은 명령으로 시작하는 스킬 모음이다. 요청에 어디까지 진행할지 적으면 메인 에이전트가 필요한 역할을 배정하고 작업 ID로 진행 상황을 남긴다.
 
-| 목적 | 진입점 | 실행 흐름 |
-|---|---|---|
-| [이슈 처리](flows/issue/skills/jarvis-issue-workflow/SKILL.md) | `jarvis-issue-workflow` | 발견 → 티켓 작성·분류 → 재현 → 수정 → 검증. 실패하면 수정으로 돌아가고 티켓별 결과를 남긴다. |
-| [기능 개발](flows/feature/skills/jarvis-feature-workflow/SKILL.md) | `jarvis-feature-workflow` | Spec Kit 명세 → 계획 → 작업 → 구현. 명세 대비 누락을 보완하고 인수 시나리오를 검증한다. |
-| [인프라](flows/infra/skills/jarvis-infra-workflow/SKILL.md) | `jarvis-infra-workflow` | 배포 선언에서 환경별 입력을 찾아 Kubernetes 전문 스킬로 검토하고, 공통 검증 스킬로 로컬 렌더링 결과를 확인한다. |
+## 요청을 어떻게 나눌까?
 
-## 설치와 호출
+```mermaid
+flowchart TD
+    A["jarvis-workflow"] --> B{"무엇을 하려는가?"}
+    B -->|기존 동작 복구| I["이슈 처리"]
+    B -->|새 동작 추가| F["기능 개발"]
+    B -->|배포 선언 확인| K["인프라"]
+    I --> I1["증상 확인 → 티켓 → 재현"]
+    F --> F1["Spec Kit 명세 → 계획 → 작업 분할"]
+    K --> K1["환경별 values와 리소스 연결 추적"]
+    I1 -->|수정 요청| D["코드 또는 선언 변경"]
+    F1 -->|구현 요청| D
+    K1 -->|변경 요청| D
+    D --> R["독립 리뷰"]
+    R -->|통과| Q["QA 검증"]
+    K1 -->|검증만 요청| Q
+```
 
-Python 3.10 이상에서 Jarvis 저장소의 스크립트를 실행한다. 대상은 기존 프로젝트 디렉터리다.
+**재현까지만** 요청하면 재현 결과에서, **명세까지만** 요청하면 명세에서 멈춘다. 검증만 요청한 경우 실패해도 파일을 수정하지 않는다.
+
+## 처음 사용하기
+
+Python 3.10 이상에서 Jarvis 저장소로 이동한 뒤, 이미 존재하는 대상 프로젝트 경로를 지정한다.
 
 ```sh
 python3 jarvis.py init /path/to/project
 ```
 
-플로우 하나만 설치하려면 끝에 `--flow issue`, `--flow feature`, `--flow infra` 중 하나를 붙인다. 선택한 플로우와 통합 진입점, 맥락·작업 기록·리뷰·검증 스킬을 Codex의 `.agents/skills/`와 Claude Code의 `.claude/skills/`에 설치한다. 부분 설치에서도 통합 진입점을 쓸 수 있다. 요청에 맞는 플로우가 빠져 있으면 해당 설치 옵션을 안내한다.
-
-같은 진입점에 목적과 종료 지점을 적는다.
+대상 프로젝트를 열고 Codex에서는 아래처럼 호출한다. Claude Code에서는 첫 단어를 `/jarvis-workflow`로 바꾼다.
 
 ```text
 $jarvis-workflow 일정 수정 후 상대 화면에 이전 시간이 남아. 재현까지만 해줘.
 $jarvis-workflow 공유 일정을 CSV로 내보내고 싶어. 명세까지만 만들어줘.
-$jarvis-workflow 앱 차트의 환경별 values와 Service 연결을 배포 없이 확인해줘.
+$jarvis-workflow 앱 차트의 Service가 올바른 Pod를 선택하는지 배포 없이 확인해줘.
 ```
 
-기존 프로젝트에도 같은 설치 명령을 다시 실행하면 통합 진입점이 추가된다. 설치기는 내용이 같은 파일을 재사용한다. 이전 버전이나 로컬 편집본과 내용이 다르면 충돌 경로를 출력하고 쓰기 전에 중단한다. 업그레이드할 때는 그 경로의 변경을 검토한 뒤 새 버전과 병합하거나 기존 파일을 백업해 옮기고 다시 실행한다.
+| 하나만 설치할 때 붙이는 옵션 | 시작 전 확인할 사항 |
+|---|---|
+| [`--flow issue`](flows/issue/skills/jarvis-issue-workflow/SKILL.md) | 기본값은 로컬 초안이다. 외부 티켓을 쓰려면 [프로젝트 설정](docs/setup.md#티켓-설정)을 확인한다. |
+| [`--flow feature`](flows/feature/skills/jarvis-feature-workflow/SKILL.md) | 대상 프로젝트에 GitHub Spec Kit을 연동한다. |
+| [`--flow infra`](flows/infra/skills/jarvis-infra-workflow/SKILL.md) | Helm 차트와 환경별 입력을 준비한다. 로컬 렌더링으로 실제 Pod 상태까지 확인할 수는 없다. |
 
-## 작업 시작과 재개
+[설치·업그레이드와 선택 사항인 Gitleaks 훅](docs/setup.md) · [vvue 실행 사례와 검증 범위](docs/examples.md)
+
+## 설치와 작업 관리
+
+Jarvis 저장소에서 아래 명령을 실행한다. 프로젝트 경로를 생략하면 현재 폴더를 사용한다.
+
+```sh
+./jarvis list /path/to/project            # 두 클라이언트에 설치한 스킬
+./jarvis doctor /path/to/project          # 설정, 파일 변경, 도구 확인
+./jarvis update /path/to/project          # 설치한 플로우만 갱신
+./jarvis status /path/to/project          # 작업 ID와 다음 단계
+./jarvis resume LOCAL-1 /path/to/project  # 인계 내용과 버전 변경 여부 조회
+```
+
+## 설치한 뒤 누가 실행할까?
+
+```mermaid
+flowchart TD
+    S["shared/skills · 공통 절차"] --> J["jarvis.py init"]
+    F["flows · 선택한 작업별 스킬과 설정"] --> J
+    J --> C["Codex · .agents/skills"]
+    J --> L["Claude Code · .claude/skills"]
+    J --> P["대상 프로젝트 설정"]
+    C --> W["메인 에이전트가 jarvis-workflow 지침 실행"]
+    L --> W
+    W --> A["역할별 작업 배정"]
+    W --> M["memory.py · 인계 저장과 재개"]
+    M --> DB[("체크아웃별 SQLite")]
+    M --> R["route_qa.py · 검증 결과 판정"]
+```
+
+[설치기](jarvis.py)는 파일을 복사하면 종료한다. 이후 [조율자](shared/skills/jarvis-workflow/SKILL.md)가 [프로젝트 규칙](shared/skills/jarvis-context/SKILL.md)과 실패 이력을 확인한다. 같은 체크아웃에서는 두 클라이언트가 기록을 공유한다.
+
+## 수정본이 QA에서 실패하면?
+
+```mermaid
+flowchart TD
+    A["수정본"] --> R{"독립 리뷰"}
+    R -->|통과| Q{"별도 QA가 필수 조건 전체 검증"}
+    Q -->|같은 버전에서 모두 통과| D["완료 · 증거와 작업 ID 보고"]
+    R -->|결함| T{"원인과 재시도 여건 확인"}
+    Q -->|실패| T
+    T -->|재작업 가능| O["요구사항 → 기획 / 계약 → 설계<br/>구현 → 개발 / 테스트 → QA"]
+    O -->|수정본 다시 제출| A
+    T -->|반복 실패 · 원인 불명 · 한도 도달| B["중단 사유와 재개 조건 기록"]
+    Q -->|미실행 항목만 남음| B
+```
+
+[리뷰](shared/skills/jarvis-review/SKILL.md)와 [QA](shared/skills/jarvis-verify/SKILL.md)를 합쳐 자동 재배정은 최대 두 번이다. 동일한 버전에서 같은 증거로 같은 실패가 반복되면 해당 항목의 재배정을 멈춘다. 독립 검토를 맡길 수 없으면 해당 단계에서 멈춘다.
+
+작업을 이어가려면 보고받은 ID를 사용한다. 재개 시 HEAD나 지정 파일이 바뀌면 `stale`로 표시되므로 검증 대상을 다시 확인한다.
 
 ```text
-$jarvis-workflow 알림 태그가 겹치는 문제를 수정하고 검증해줘.
 $jarvis-workflow LOCAL-1 작업을 중단한 지점부터 이어서 마무리해줘.
 ```
 
-조율자는 작업을 시작할 때 필요한 프로젝트 규칙과 관련 실패 이력을 찾는다. 중단한 작업은 결과에 표시된 작업 ID로 재개할 수 있다.
-
-| 공통 스킬 | 실행 시점과 동작 |
-|---|---|
-| [jarvis-context](shared/skills/jarvis-context/SKILL.md) | 착수·재개 시 구조, 공용 컴포넌트, 팔레트, API, 프로젝트 규칙, 테스트, 인프라 경로를 찾는다. 에이전트가 근거를 확인한 요약을 저장하고, 소스가 바뀐 주제만 다시 검토한다. |
-| [jarvis-memory](shared/skills/jarvis-memory/SKILL.md) | 단계마다 작업 목표, 다음 역할, 입력 파일, 검증 버전과 재시도 횟수를 저장한다. 이전에 같은 파일을 다룬 리뷰·QA에서 실패했다면 예방 방법과 회귀 시나리오를 다음 작업에 전달한다. |
-| [jarvis-review](shared/skills/jarvis-review/SKILL.md) | 수정본을 독립 리뷰어가 검토한다. 차단 결함은 해당 담당자에게 돌려보낸다. 리뷰를 통과한 버전만 별도 QA가 검증한다. |
-
-기록은 각 체크아웃의 Git 디렉터리 아래 `jarvis/state.sqlite3`에 저장된다. 한 체크아웃에서 Codex와 Claude Code가 기록을 공유한다. Git이 없으면 `~/.local/state/jarvis/` 아래에서 프로젝트 경로로 구분한다. 재개할 때 HEAD나 지정 파일이 바뀌었다면 `stale`로 표시하고 새 검토를 요청한다. 동시에 들어온 이전 버전의 저장 요청은 거부한다.
-
-프로젝트 루트에서 아래 명령으로 직접 조회할 수도 있다. `resume`은 저장 상태를 출력한다. 실제 작업은 위의 통합 호출로 이어간다.
-
-```sh
-M=.agents/skills/jarvis-workflow/scripts/memory.py
-python3 -B "$M" list
-python3 -B "$M" resume LOCAL-1
-python3 -B "$M" recall public/push-notifications.js
-```
-
-## 에이전트 분업과 QA 재배정
-
-```text
-$jarvis-workflow 달력 알림을 누르면 해당 날짜가 이미 열린 창을 우선 사용하게 만들어줘. 검증까지 해줘.
-```
-
-통합 진입점은 현재 세션의 하위 에이전트 도구로 역할별 작업자를 호출한다. 조율자는 원래 요청과 제약, 작업 ID, 수정할 경로, 종료 지점을 전달하고 결과를 회수한다. 호스트가 위임을 지원하지 않으면 가능한 단계를 수행하고 독립 검토가 필요한 지점에 재개 조건을 기록한다.
-
-| 담당 | 기능 개발에서 맡는 일 | 다음 단계에 전달하는 결과 |
-|---|---|---|
-| [기획](shared/skills/jarvis-workflow/references/planner.md) | 요구사항과 예외를 명세화 | `spec.md`와 ID가 붙은 인수 조건 |
-| [설계](shared/skills/jarvis-workflow/references/architect.md) | 계약, 작업 범위, 선후 관계 결정 | `plan.md`, `tasks.md`, 조건별 담당 작업 ID |
-| [개발](shared/skills/jarvis-workflow/references/developer.md) | 할당된 범위의 구현, 자체 테스트, 명세 대비 누락 확인 | 변경 경로와 검증 대상 버전 |
-| [리뷰](shared/skills/jarvis-review/SKILL.md) | 계약 위반, 회귀 위험, 권한 경계와 테스트 누락 검토 | 조건별 판정과 근거, 실패 시 예방 방법 |
-| [QA](shared/skills/jarvis-workflow/references/qa.md) | 명세 확정 직후 설계와 병렬로 시나리오 준비, 구현 후 `jarvis-verify` 실행 | 조건별 기대값·관찰값·증거와 실패 원인 |
-
-이슈는 QA의 재현에서 시작해 필요할 때 기획·설계를 부른다. 인프라 검증은 설계가 릴리스 입력을 추적하고 QA가 로컬에서 확인한다. 검증만 요청하면 실패를 보고하고 종료한다. 각 플로우를 이름으로 직접 호출해 기존 단계별 절차를 실행할 수도 있다.
-
-리뷰 또는 QA에서 실패하면 조율자는 **요구사항 충돌은 기획, 계약 오류는 설계, 구현 결함은 해당 작업의 개발 담당자, 테스트 오류는 QA**에 돌려보낸다. 예를 들어 A1만 구현 결함으로 실패하면 A1의 증거를 담당자에게 전달하고, 수정 후에는 A1과 나머지 필수 회귀 항목을 새 버전에서 다시 확인한다. 미실행 항목이 있거나 이전 버전의 결과가 섞이면 완료할 수 없다. 같은 실패에 새 근거가 없으면 중단하고, 자동 재배정은 리뷰와 QA를 합쳐 요청당 최대 두 번 수행한다. [인계 형식과 판정 절차](shared/skills/jarvis-workflow/references/dispatch.md)
-
-Jarvis 루트에서 아래 명령으로 두 클라이언트의 설치본에 대해 담당자 선택, 재검증, 차단 조건을 테스트할 수 있다.
-
-```sh
-python3 -m unittest discover -s tests -p 'test_qa_routing.py' -v
-python3 -m unittest discover -s tests -p 'test_workflow_state.py' -v
-```
-
-## 로컬 Gitleaks 커밋·푸시 훅
-
-새로 클론한 프로젝트에서 스킬 설치와 별도로 한 번 설정한다. macOS/Linux에서 Python 3.10+, Git 2.31+, 로컬 Gitleaks가 필요하다. Gitleaks 8.30.1로 검증했다. macOS에서는 `brew install gitleaks`로 준비하거나 공식 릴리스의 실행 파일을 사용할 수 있다. [Gitleaks 릴리스](https://github.com/gitleaks/gitleaks/releases)
-
-```sh
-python3 jarvis.py install-hooks /path/to/cloned-project
-```
-
-실행 파일이 PATH 밖에 있거나 프로젝트가 별도 규칙 파일을 사용하면 경로를 지정한다. 규칙 파일의 상대 경로는 대상 프로젝트 루트 기준이다.
-
-```sh
-python3 jarvis.py install-hooks /path/to/cloned-project \
-  --gitleaks /path/to/gitleaks --config security/gitleaks.toml
-```
-
-- **커밋 전**에는 기존 `pre-commit`이 통과한 뒤, 그 훅이 변경한 내용을 포함해 최종 스테이징 내용과 민감 파일명을 검사한다.
-- **푸시 전**에는 Git이 전달한 각 ref의 커밋 범위를 검사한다. 새 브랜치는 원격 ref 목록을 조회해 이미 원격에 있는 것으로 확인된 이력을 제외한다. 중간 커밋에 넣었다가 삭제한 비밀값도 차단한다. 검사를 통과하면 기존 `pre-push`에 원본 인수와 표준입력을 그대로 전달한다. 기존 훅의 실패도 작업을 중단시킨다.
-- **탐지 규칙**은 `.githooks/gitleaks.toml`, `.gitleaks.toml`, 명시한 `--config`를 각각 적용한다. 프로젝트 규칙이 하나도 없으면 Gitleaks 기본 규칙과 기존 VVUE 규칙 3개가 포함된 [번들 설정](jarvis_gitleaks/gitleaks.toml)을 사용한다. 설치할 때 있던 규칙 파일이 사라지거나 스캐너를 실행할 수 없으면 차단한다. 탐지 시 커밋·파일·줄·규칙 ID를 표시하고 비밀값은 숨긴다.
-
-설치 파일과 설정은 해당 체크아웃의 Git 메타데이터에만 저장된다. 기존 훅과 설정 파일은 원래 위치에 보존되며, 이미 활성화된 다른 훅도 이어서 사용한다. Jarvis 검사 자체는 Docker를 사용하지 않는다. 기존 훅이 Docker 등 별도 도구를 호출하는 경우 그 훅의 의존성은 계속 적용된다. 같은 명령을 재실행해도 훅이 중복 연결되지 않는다.
-
-기존 작업과 원격을 건드리지 않고 검사기를 검증하려면 Jarvis 저장소에서 다음 테스트를 실행한다. 테스트는 임시 복제본을 만들고 실제 훅에 Git의 ref 입력을 전달한다. `GITLEAKS_BIN`은 실행 파일이 PATH에 있으면 생략할 수 있다.
-
-```sh
-GITLEAKS_BIN=/path/to/gitleaks python3 -m unittest discover -s tests -p 'test_gitleaks_hooks.py' -v
-```
-
-vvue 프론트·백엔드·k8s-gitops의 새 로컬 복제본에서도 스테이징된 테스트용 비밀값과 후속 커밋에서 삭제된 비밀값을 각각 차단했다. 이 검증에서는 원격에 푸시하지 않았다.
-
-### 이슈 처리 설정
-
-이슈 플로우가 설치하는 `.jarvis/jira.json`에서 프로젝트를 지정한다. 기본값은 vvue 프로젝트의 KAN 보드와 작업(Task) 유형이다. Jira 발행을 요청하면 연결된 Jira 도구 또는 API를 사용한다. [Jira 연동](flows/issue/skills/jarvis-issue-workflow/references/jira.md) · [이슈 작성 예시](flows/issue/examples/couple-calendar.md)
-
-### 기능 개발 설정
-
-대상 프로젝트에 GitHub Spec Kit의 에이전트 통합이 필요하다. 새 Codex 프로젝트는 아래처럼 준비한다.
-
-```sh
-uv tool install specify-cli
-specify init my-project --integration codex --integration-options=--skills
-python3 jarvis.py init my-project --flow feature
-```
-
-Claude Code는 두 번째 줄에 `specify init my-project --integration claude`를 사용한다. 기존 프로젝트에 도입할 때는 초기화가 관리 파일을 변경할 수 있으므로 공식 도입 절차를 따른다. Superpowers가 설치된 환경에서는 원인이 불명확한 테스트 실패를 조사할 때 해당 디버깅 스킬을 활용한다. [Spec Kit 가이드](https://github.github.io/spec-kit/how-to/existing-projects.html) · [Superpowers](https://github.com/obra/superpowers)
-
-### 인프라 설정
-
-`python3 jarvis.py init /path/to/k8s-gitops --flow infra`로 설치한다. `kubernetes-operations`의 GitOps·Helm·매니페스트·보안 정책 스킬 네 개와 각 참고 파일을 검증한 커밋으로 고정해 함께 배포한다. Jarvis는 작업에 해당하는 스킬을 선택하고 환경별 검증을 `jarvis-verify`에 넘긴다. 검증 시점에는 클러스터 연결이나 GitOps 푸시 없이 로컬 선언과 렌더링 결과를 사용한다. [업스트림 e66c24f](https://github.com/wshobson/agents/tree/e66c24f24d475dff3d34cc3042038b4003ced44e/plugins/kubernetes-operations) · [MIT 라이선스](flows/infra/project/.jarvis/licenses/kubernetes-operations.txt)
-
-## 공통 스킬
-
-세 플로우는 [jarvis-verify](shared/skills/jarvis-verify/SKILL.md)에 **대상 버전, 시나리오, 기대 결과**를 전달한다. 이슈 플로우는 재현 기록에서, 기능 플로우는 명세의 인수 조건에서, 인프라 플로우는 환경별 릴리스 입력과 기대하는 리소스 관계에서 이 입력을 얻는다. 검증은 항목별 실제값, 판정(통과·실패·미실행), 실행 증거를 반환한다. 프론트 하네스에서는 실제 화면의 공용 컴포넌트와 프로젝트 색상 팔레트 적용 여부도 확인한다.
-
-## vvue에서 확인한 에이전트 분업
-
-### 중단한 리뷰 재개와 실패 이력
-
-프론트 `30fdee0`의 별도 사본에서 일부만 고친 알림 워커를 리뷰 대기 상태로 저장했다. 새 조율자에게 `$jarvis-workflow LOCAL-1 작업 중단한 지점부터 이어서 마무리해줘`라고 요청했다.
-
-1. 조율자가 `rev 1`에서 인계와 기존 테스트 요약을 읽었다. 리뷰어가 null과 빈 문자열에 태그가 붙는 T2 결함을 찾아 개발 작업 `PUSH-1`로 돌려보냈다.
-2. 개발이 실패를 재현하고 워커를 수정했다. 이전 검토 대상은 `stale`로 표시됐고, 워커가 속한 구조 요약만 갱신 대상이 됐다.
-3. 재검토를 통과한 버전에서 별도 QA가 Node VM으로 태그 생략, 유효한 숫자 0, 기존 창 열기 동작을 포함해 4건을 검증했다. 최종 상태는 `rev 6`, `done`이었다.
-4. 같은 체크아웃에서 다른 클라이언트의 스크립트로 워커 경로를 조회하자 T2의 원인과 회귀 방법이 나왔다. 관련 없는 API 경로의 조회 결과는 비어 있었다.
-
-### 최초 분업과 QA 재배정
-
-2026-12-19에 Codex에서 프론트 `30fdee0`과 k8s-gitops `1132fab`의 분리 사본으로 실행했다. 프론트는 기존 Spec Kit 달력 알림 명세와 Node VM 하네스를 재사용했다. 검증 범위는 실제 워커가 창 API에 보낸 호출과 인자까지다.
-
-| 단계 | 관찰 결과 |
-|---|---|
-| 기획 → 설계·QA | 기획이 A1(같은 날짜 우선), A2(기존 창 재사용), A3(새 창 열기)를 확정했다. 설계는 워커 수정을 T002에 연결했다. QA는 창 호출 횟수와 무응답 등 6건을 보완했다. 원본은 9건 중 6건을 통과했다. |
-| 개발 → QA | 개발의 자체 테스트 3건 통과 후, 재배정 경로를 시험하기 위해 사본에서 날짜 쿼리 비교를 의도적으로 제거했다. QA는 이 버전(`575ad97b`, 워커 SHA-256 앞 8자리)에서 A1·A2 관련 실패 5건을 확인했다. |
-| QA → 개발 → QA | `route_qa.py`가 A1·A2를 묶어 T002의 기존 개발 담당자에게 재배정했다. 개발이 두 실패 조건을 재현하고 수정한 뒤 QA가 새 버전(`f6757feb`)에서 A3까지 다시 실행해 **9/9 통과**했다. |
-| 이슈 수정본 검증부터 재개 | 별도 사본에서 로컬 티켓 `LOCAL-1`과 일부만 수정된 알림 워커를 전달했다. ID가 null 또는 빈 문자열일 때 태그가 붙는 T2만 실패했다. 조율자가 T2를 개발 작업 `PUSH-1`로 돌려보냈다. 수정 후에는 기존 창 열기 회귀까지 **4/4 통과**했다. |
-| 인프라 검증 전용 | “local 앱 차트의 프론트 Service가 의도한 Pod만 선택하는지 검증해줘”라는 요청에 설계와 QA가 참여했다. Helm 렌더링과 지원 매니페스트를 대조해 Pod 템플릿 7개 중 `vvue-fe`만 선택됨을 확인했다. 선언 검증 3건을 모두 통과했다. |
-
-실행에는 로컬 테스트 자료를 사용했다. 실제 브라우저 화면 전환과 클러스터의 런타임 상태는 검사 범위 밖이다.
-
-## vvue에서 확인한 통합 호출
-
-vvue FE `257d989`와 `k8s-gitops` `4c3e23b`의 분리 사본에 세 플로우를 모두 설치했다. 아래 세 요청을 각각 독립된 Codex 실행에서 `$jarvis-workflow`로 시작했다. 하위 플로우 이름은 요청에 포함하지 않았다.
-
-| 요청 | 선택한 플로우 | 실제 수행 결과와 종료 지점 |
-|---|---|---|
-| “ID가 없는 서로 다른 푸시 두 건이 같은 알림으로 묶이는 것 같아. 원래 소스에서 재현까지만 해줘.” | 이슈 처리 | 원본 워커에서 두 알림이 모두 `vvue-undefined` 태그를 받았다. 서로 다른 ID를 준 대조군은 서로 다른 태그를 받았다. 재현에서 종료했다. |
-| “푸시를 누르면 해당 날짜의 달력이 이미 열린 창을 우선 쓰게 하고 싶어. 인수 조건이 있는 명세까지만 만들어줘.” | 기능 개발 | Spec Kit으로 인수 조건 6개를 담은 `specs/001-reuse-calendar-window/spec.md`를 작성했다. 명세 체크리스트 확인에서 종료했다. |
-| “local 앱 Service가 맞는 Pod를 고르는지 선언 파일로 확인해줘. 클러스터 접속이나 배포 없이.” | 인프라 | Argo CD Application의 차트와 지원 리소스를 함께 읽었다. local values로 Helm lint·렌더링 후 Service 7개의 selector가 각각 의도한 Pod 템플릿만 선택하는 것을 로컬에서 확인했다. |
-
-## 실행 사례 · vvue 푸시 알림
-
-2026-12-04에 `vvue-fe-refactoring` 커밋 `257d989`의 분리 사본에서 Jarvis `80387b6`, Spec Kit CLI 1.4.7, Node v22.23.2로 두 플로우를 실행했다.
-
-| 플로우와 검증 입력 | 변경 전 관찰 | 변경 후 결과 |
-|---|---|---|
-| 기능 개발 · 명세 A1–A3. 목적지 탭이 열려 있음, 다른 탭만 열려 있음, 열린 탭 없음 | 3월 31일 달력 알림을 눌렀는데 먼저 나열된 3월 30일 탭으로 메시지와 포커스 요청을 보냈다. | 목적지 URL이 일치하는 탭을 우선했다. 대체 탭 사용과 새 창 열기를 포함해 3/3 통과했다. |
-| 이슈 처리 · 로컬 티켓 `LOCAL-1`. ID 누락·빈 값 및 유효한 ID로 알림 전송 | ID 없는 서로 다른 두 알림에 같은 `vvue-undefined` 태그가 붙었다. 원본과 기능 구현 직후 버전에서 같은 테스트 2건이 실패했다. | 누락·null·빈 ID에는 태그를 생략했다. 반복 ID와 숫자 0의 기존 처리를 포함해 3/3 통과했다. |
-
-각 플로우는 검증 시점에 같은 `.agents/skills/jarvis-verify/SKILL.md`를 읽었다(당시 SHA-256 앞 12자리 `59f147dd0cf6`). 기능 검증 뒤 이슈 수정이 같은 워커를 변경했으므로 최종 상태에서 두 흐름의 테스트를 함께 실행해 **6/6 통과**를 확인했다.
-
-실제 서비스 워커 소스를 Node VM에 로드하고, 창과 알림 표시 API에는 테스트 대역을 사용했다. 여기서 확인한 범위는 워커가 선택한 URL과 전달한 인수까지다. 실제 브라우저 탭 전환·OS 알림 표시·운영 푸시 발송은 미실행이며, 티켓은 로컬 초안으로 남겼다.
-
-## 실행 사례 · vvue Kubernetes GitOps
-
-`k8s-gitops` 로컬 커밋 `4c3e23b`의 분리 사본에서 Helm 4.2.2로 검사했다. 앱의 Argo CD `spec.sources`와 모니터링의 `spec.source`에서 차트, local values, 대상 네임스페이스를 읽었다. staging은 저장소의 values 파일로 별도 렌더링한 비교 사례이며, 검사용 네임스페이스는 각각 `vvue-staging`과 `monitoring-staging`이다.
-
-| 차트 | local | staging | 확인한 연결 |
-|---|---|---|---|
-| vvue-app | 7개 리소스 | 7개 리소스 | 환경별 Deployment 2개, Service 3개의 selector와 Pod 레이블 |
-| vvue-monitoring | 12개 리소스 | 12개 리소스 | 환경별 Deployment 4개, Service 3개의 selector와 Pod 레이블 |
-
-네 조합 모두 `helm lint`와 클라이언트 전용 `helm template`을 통과했다. 렌더링한 YAML 38개에서 리소스 식별자 중복을 검사하고, Deployment selector와 Service selector가 같은 네임스페이스의 대상 Pod 템플릿에 일치하는지 확인했다. 실행 범위는 저장소 안의 두 차트다. 외부 차트, API 서버의 수락 여부, 실제 Pod 준비 상태와 트래픽은 미검증이다.
-
-Jarvis 루트에서 Helm과 PyYAML이 설치된 환경으로 아래 명령을 실행하면 같은 검사를 반복할 수 있다. [검증 코드](flows/infra/examples/verify_vvue.py)
-
-```sh
-python3 flows/infra/examples/verify_vvue.py /path/to/k8s-gitops
-```
-
-## 새 플로우 추가
-
-1. `flows/<이름>/skills/jarvis-<이름>-workflow/SKILL.md`에 진입점을 만든다. 스킬 폴더명과 frontmatter의 `name`을 일치시키고, 시작 조건·단계별 인계·실패 시 돌아갈 곳·종료 조건을 적는다.
-2. 전용 단계는 같은 플로우의 `skills/` 아래에 각각 둔다. 여러 플로우가 같은 입력과 결과를 쓰는 단계는 `shared/skills/`에 한 번 정의하고 스킬 이름으로 호출한다. 모든 스킬 이름은 설치 경로에서 고유해야 한다.
-3. 대상 프로젝트에 복사할 기본 설정이 있으면 `flows/<이름>/project/` 아래에 설치될 상대 경로 그대로 둔다. 설치기는 플로우와 스킬을 디렉터리에서 찾는다.
-4. 통합 진입점에 새 목적·스킬 이름·설치 옵션과 단계별 역할 배정을 추가하고, 이 README의 목록에 반영한다.
-5. 빈 프로젝트에 `python3 jarvis.py init /path/to/project --flow <이름>`으로 설치해 전용 단계와 공통 스킬을 확인한다.
+[작업 조회 명령·역할별 인계·새 플로우 추가](docs/workflow.md) · [판정 코드](shared/skills/jarvis-workflow/scripts/route_qa.py) · [테스트](tests/)

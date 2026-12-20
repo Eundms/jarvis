@@ -1,4 +1,5 @@
 {
+  "tracker": "jira",
   "site_url": "https://eundmswork.atlassian.net",
   "project_key": "KAN",
   "board_id": 2,

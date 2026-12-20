@@ -14,6 +14,7 @@ DOMAINS = {
     "cloud": ("cloud",),
     "health": ("sre",),
     "db-health": ("dba",),
+    "readme": ("documentation",),
 }
 SIGNALS = {
     "user-flow": "ux",
@@ -28,10 +29,12 @@ SIGNALS = {
     "reliability": "sre",
     "bottleneck": "performance",
     "spend": "cost",
+    "usage": "documentation",
 }
 DIAGNOSTICS = {"health", "db-health"}
 IMPLEMENTERS = {roles[0] for domain, roles in DOMAINS.items() if domain not in DIAGNOSTICS}
-LEADS = {"sre": "sre", "feature": "planner", "issue": "qa", "infra": "architect"}
+LEADS = {"sre": "sre", "feature": "planner", "issue": "qa", "infra": "architect",
+         "docs": "documentation"}
 
 
 def validate_owners(owners, required, mode):
@@ -54,7 +57,7 @@ def assign(data, previous, required):
     signals = data.get("signals", old.get("signals", []))
     if flow == "sre" and mode != "verify":
         raise ValueError("운영 진단은 verify 전용입니다.")
-    if "work" not in data and "work" not in old and flow != "sre":
+    if "work" not in data and "work" not in old and flow not in ("sre", "docs"):
         if signals or "owners" in data or "assignees" in data:
             raise ValueError("직군 배정에는 work가 필요합니다.")
         return {}  # Legacy handoffs and early planning before work is scoped.
@@ -66,6 +69,8 @@ def assign(data, previous, required):
         raise ValueError(f"signals에는 확인한 근거의 종류를 지정하세요: {sorted(SIGNALS)}")
     if mode == "change" and DIAGNOSTICS.intersection(work.values()):
         raise ValueError("운영 진단과 변경 작업을 분리하세요.")
+    if flow == "docs" and set(work.values()) != {"readme"}:
+        raise ValueError("문서화 플로우에서는 README 작업만 배정하세요.")
     if any(work.get(k) != v for k, v in old.get("work", {}).items()):
         raise ValueError("이전 작업 영역을 유지하고 추가 범위는 새 작업 ID로 지정하세요.")
     owners = {task: DOMAINS[domain][0] for task, domain in work.items()}

@@ -53,7 +53,10 @@ def categories(path):
             or any(d.endswith("-monitoring") for d in dirs)
             or name.startswith(("prometheus.", "otel-collector.", "alertmanager."))):
         yield "observability"
-    if (name in {"readme.md", "agents.md", "claude.md", "contributing.md", "constitution.md",
+    readme = name == "readme" or name.startswith("readme.")
+    if readme or (path.suffix.lower() in {".md", ".mdx", ".rst"} and "docs" in dirs):
+        yield "documentation"
+    if (readme or name in {"agents.md", "claude.md", "contributing.md", "constitution.md",
                  ".editorconfig", "tsconfig.json"} or name.startswith((".eslint", "eslint.", ".prettier"))):
         yield "conventions"
     if (name == "package.json" or dirs & {"harness", "test", "tests", "__tests__", ".storybook"} or

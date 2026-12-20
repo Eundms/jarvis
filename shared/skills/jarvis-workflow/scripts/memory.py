@@ -38,16 +38,18 @@ def checkpoint(data, previous):
     if previous and (previous["flow"], previous["mode"]) != (data["flow"], data["mode"]):
         raise ValueError("작업의 플로우나 수정 권한을 바꿀 수 없습니다.")
     stage = data["next"]
-    if stage not in ("planner", "architect", "developer", "reproduce", "diagnose", "consult", "review", "qa",
-                     "blocked", "stopped"):
+    if stage not in ("planner", "architect", "developer", "reproduce", "diagnose", "consult",
+                     "document", "review", "qa", "blocked", "stopped"):
         raise ValueError("알 수 없는 다음 단계입니다.")
     if data["flow"] == "sre" and stage not in ("diagnose", "consult", "qa", "blocked", "stopped"):
         raise ValueError("운영 진단 단계만 사용할 수 있습니다.")
+    if data["flow"] == "docs" and stage not in ("consult", "document", "review", "qa", "blocked", "stopped"):
+        raise ValueError("문서화 단계만 사용할 수 있습니다.")
     if stage == "diagnose" and data["flow"] != "sre":
         raise ValueError("diagnose 단계는 sre 플로우에서 사용합니다.")
     if data["mode"] == "change" and stage == "qa":
         raise ValueError("수정본은 독립 리뷰 통과 후 QA에 전달됩니다.")
-    if data["mode"] == "verify" and stage in ("developer", "review"):
+    if data["mode"] == "verify" and stage in ("developer", "document", "review"):
         raise ValueError("검증 전용 작업입니다.")
     required = data.get("required", {})
     if not isinstance(required, dict) or not all(has_text(k) and has_text(v)
@@ -58,6 +60,11 @@ def checkpoint(data, previous):
     if previous and any(required.get(k) != v for k, v in previous["required"].items()):
         raise ValueError("재개할 때 기존 필수 시나리오와 작업 ID를 유지하세요.")
     assignment = assign(data, previous, required)
+    readmes = {key for key, domain in assignment.get("work", {}).items() if domain == "readme"}
+    if stage == "document" and not readmes:
+        raise ValueError("문서 작성에는 readme 영역의 작업 ID가 필요합니다.")
+    if stage in ("review", "qa") and readmes.difference(required.values()):
+        raise ValueError("각 README 작업에 독립 검증 조건을 연결하세요.")
     if stage == "consult" and not assignment:
         raise ValueError("전문가 검토에는 작업 영역이 필요합니다.")
     developers = data.get("developers", [])
@@ -107,6 +114,7 @@ def record(db, job, state, stage, report):
                          for check in report["checks"] if check["status"] != "pass"]
     if state["flow"] == "sre":
         state["diagnosis"] = state["handoff"]
+    if stage == "qa" and (state["flow"] == "sre" or "readme" in state.get("work", {}).values()):
         state["verified"] = {check["id"]: check["evidence"] for check in report["checks"]
                              if check["status"] == "pass"}
     state["decision"] = result

@@ -119,6 +119,89 @@ class WorkflowStateTests(unittest.TestCase):
         self.assertEqual(failed["decision"]["assignments"][0]["role"], "backend")
         self.assertEqual(failed["decision"]["assignments"][0]["agent"], "api-2")
 
+    def test_readme_creation_and_stale_instructions_in_both_clients(self):
+        install(Path(__file__).resolve().parents[1], self.root, "docs")
+        task = dict(self.handoff, flow="docs", goal="Document the worker", next="document",
+                    work={"D": "readme"}, required={"A": "D"}, developers=[],
+                    paths=["README.md", "worker.js"], handoff="Prepare a quick start")
+        state = self.submit("save", 0, task)
+        self.assertEqual(state["team"], {"lead": "documentation", "advisors": []})
+        self.assertEqual(state["owners"], {"D": "documentation"})
+        (self.root / "README.md").write_text("# Quick start")
+        self.assertTrue(self.cli("resume", "job", agent=".claude")["stale"])
+        state = self.submit("save", 1, dict(task, next="review", assignees={"D": "writer"}))
+        self.submit("review", 2, self.report(state, "writer"), reject=True)
+        self.submit("review", 2, self.report(state, "reviewer"), agent=".claude")
+        self.submit("qa", 3, self.report(state, "writer"), reject=True)
+        self.file.write_text("new usage")
+        self.submit("qa", 3, self.report(state, "qa"), reject=True)
+        self.assertTrue(self.cli("resume", "job")["stale"])
+
+    def test_mixed_job_returns_failed_docs_only_to_original_writer(self):
+        task = dict(self.handoff, work={"FE": "web"}, signals=["usage"], next="consult")
+        advised = self.submit("save", 0, task)
+        self.assertEqual(advised["team"]["advisors"], ["documentation"])
+        self.assertEqual(advised["owners"], {"FE": "frontend"})
+        task.update(next="document", work={"FE": "web", "D": "readme"},
+                    paths=["worker.js", "README.md"])
+        writing = self.submit("save", 1, task)
+        self.assertFalse(writing["team"]["advisors"])
+        (self.root / "README.md").write_text("node old.js")
+        task.update(next="review", assignees={"FE": "dev", "D": "writer"})
+        self.submit("save", 2, task, reject=True)  # Product checks alone cannot cover docs.
+        task["required"]["USAGE"] = "D"
+        state = self.submit("save", 2, task)
+        report = self.report(state, "reviewer")
+        report["checks"].append({"id": "USAGE", "status": "pass", "expected": "worker",
+                                 "actual": "worker", "evidence": "README.md"})
+        self.submit("review", 3, report)
+        report.update(agent="qa")
+        report["checks"][1].update(status="fail", actual="old.js", cause="implementation",
+                                   lesson="Use worker.js", regression="Check the quick start")
+        failed = self.submit("qa", 4, report, agent=".claude")
+        self.assertEqual(failed["decision"]["assignments"], [
+            {"task": "D", "role": "documentation", "agent": "writer", "ids": ["USAGE"]}])
+        (self.root / "README.md").write_text("node worker.js")
+        fixed = self.submit("save", 5, task)
+        report.update(version=fixed["version"], agent="reviewer")
+        report["checks"][1] = {"id": "USAGE", "status": "pass", "expected": "worker.js",
+                               "actual": "worker.js", "evidence": "README.md"}
+        self.submit("review", 6, report)
+        self.assertEqual(self.submit("qa", 7, dict(report, agent="qa"))["next"], "done")
+        resumed = self.cli("resume", "job", agent=".claude")
+        self.assertEqual(resumed["verified"]["USAGE"], "README.md")
+        self.assertFalse(resumed["findings"])
+
+    def test_docs_review_only_cannot_start_writing_or_change_code(self):
+        self.submit("save", 0, dict(self.handoff, next="document"), reject=True)
+        task = dict(self.handoff, flow="docs", mode="verify", work={"FE": "readme"},
+                    paths=["README.md", "worker.js"], developers=[], next="qa")
+        self.submit("save", 0, dict(task, work={"FE": "api"}), reject=True)
+        self.submit("save", 0, dict(task, next="document"), reject=True)
+        self.submit("save", 0, dict(task, mode="change", next="developer"), reject=True)
+        state = self.submit("save", 0, task)
+        result = self.submit("qa", 1, self.report(state, "qa", fail=True))
+        self.assertEqual(result["next"], "reported")
+        self.assertFalse(result["decision"]["assignments"])
+
+    def test_docs_partial_install_and_discovery(self):
+        project = self.root / "standalone"
+        project.mkdir()
+        install(Path(__file__).resolve().parents[1], project, "docs")
+        for client in (".agents", ".claude"):
+            skills = project / client / "skills"
+            self.assertFalse((skills / "jarvis-feature-workflow").exists())
+            for step in ("docs-workflow", "readme", "review", "verify", "memory", "workflow"):
+                self.assertTrue((skills / f"jarvis-{step}" / "SKILL.md").is_file())
+            self.assertTrue((self.root / client / "skills/jarvis-readme/SKILL.md").is_file())
+        for name in ("README", "packages/api/README.ko.md", "docs/setup.rst", "docs/secret.md"):
+            target = self.root / name
+            target.parent.mkdir(exist_ok=True, parents=True)
+            target.write_text("guide")
+        scan = self.cli(script="context")
+        self.assertEqual(scan["sources"]["documentation"],
+                         ["README", "docs/setup.rst", "packages/api/README.ko.md"])
+
     def test_query_calls_dba_but_an_unrelated_request_does_not(self):
         task = dict(self.handoff, next="consult", work={"FE": "query"})
         state = self.submit("save", 0, task)

@@ -18,10 +18,17 @@
 | `schema`, `migration`, `db-health` 상태 진단 | [dba](dba.md) | `database` SQL·락·연결 대기·용량 |
 | `gitops` 배포 선언, `cloud` 공급자 리소스 | [devops](devops.md), [cloud](cloud.md) | `deployment` 배포·Pod 변화, `provider` 공급자 한도·네트워크 |
 | `health` 운영 지표 | [sre](sre.md) | `reliability` 가용성·복구 기준 |
+| `readme` 프로젝트·패키지 README | [documentation](documentation.md) | `usage` 설치·설정·호출 방법의 변화 |
 | 영역 공통 | [기획](planner.md), [설계](architect.md) | `requirements` 요구 충돌, `contract` 계약 변경 |
 | 영역 공통 | [security](security.md), [performance](performance.md), [cost](cost.md) | `access` 인증·권한·민감 정보, `bottleneck` 성능 비교, `spend` 과금 |
 
 예를 들어 `"work":{"W1":"ui","W2":"query","W3":"migration"},"signals":["access"]`이면 프론트·백엔드·DBA가 각각 맡고 UX·보안이 자문한다. W2 쿼리도 W3의 DBA가 함께 검토한다. 자문은 `next: consult`로 저장하고 근거·위험·검증 조건만 받는다. 새 근거가 생기면 기존 작업을 유지하고 영역을 추가한다. `developer`는 구현 단계명이다. 이 단계의 각 담당자에게 [공통 개발 지침](developer.md)과 담당 직군 지침을 함께 준다. 변경은 해당 작업의 지정 로컬 경로에 한정한다. 자문, 운영 진단, 검증 전용에서는 모든 직군이 제품과 운영 환경을 변경할 수 없다.
+
+## 문서 작업
+
+1. README 작성·갱신이 명시되면 `work`에 별도 작업 ID와 `readme`를 넣는다. 기능·이슈·인프라 변경으로 설치법, 환경 변수, 공개 API·명령, 테스트 또는 사용 절차가 달라지면 `signals`에 `usage`를 추가해 문서화 담당자가 영향부터 확인하게 한다. 단순 내부 리팩터링이나 문서가 이미 정확한 경우에는 불필요하게 편집하지 않는다.
+2. 허용된 변경 범위에서 기존 설명이 낡았거나 새 안내가 필요하면 제품 담당자의 결과를 받은 뒤 `next: document`로 저장한다. [문서화 담당자](documentation.md)에게 [공통 README 스킬](../../jarvis-readme/SKILL.md), 변경 근거와 문서 경로만 배정한다. 혼합 작업에서는 기존 플로우를 유지하며 별도 문서 플로우 설치가 필요 없다. 검증 전용, 운영 진단 또는 문서 편집이 제외된 요청에서는 수정 없이 차이만 보고한다.
+3. `paths`에 README와 근거 파일을 넣고, 문서별 필수 조건과 실제 담당 ID를 기록한다. 제품과 문서를 합친 최종 버전을 한 번에 리뷰·QA로 보낸다. 재작업으로 사용법이 달라지면 같은 문서 담당자에게 다시 확인시킨다.
 
 ## QA 인계
 

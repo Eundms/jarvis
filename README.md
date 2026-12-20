@@ -8,6 +8,7 @@ Codex에서는 `$jarvis-workflow <요청>`, Claude Code에서는 `/jarvis-workfl
 | [기능 개발](flows/feature/skills/jarvis-feature-workflow/SKILL.md) | `jarvis-feature-workflow` | Spec Kit 명세 → 계획 → 작업 → 구현. 명세 대비 누락을 보완하고 인수 시나리오를 검증한다. |
 | [인프라](flows/infra/skills/jarvis-infra-workflow/SKILL.md) | `jarvis-infra-workflow` | 배포 선언에서 환경별 입력을 찾아 Kubernetes 전문 스킬로 검토하고, 공통 검증 스킬로 로컬 렌더링 결과를 확인한다. |
 | [운영 진단](flows/sre/skills/jarvis-sre-workflow/SKILL.md) | `jarvis-sre-workflow` | SRE가 영향과 시점을 확인하고 관련 직군과 원인 후보를 좁힌다. 별도 QA가 근거를 확인한 뒤 완화안과 미확인 항목을 보고한다. |
+| [문서화](flows/docs/skills/jarvis-docs-workflow/SKILL.md) | `jarvis-docs-workflow` | 프로젝트·패키지 README를 작성하거나 갱신한다. 리뷰와 QA에서 설명, 실행 예시, 링크를 검증한다. |
 
 ## 설치와 호출
 
@@ -17,7 +18,7 @@ Python 3.10 이상에서 Jarvis 저장소의 스크립트를 실행한다. 대�
 python3 jarvis.py init /path/to/project
 ```
 
-플로우 하나만 설치하려면 끝에 `--flow issue`, `--flow feature`, `--flow infra`, `--flow sre` 중 하나를 붙인다. 선택한 플로우와 통합 진입점, 공통 직군 지침, DB·맥락·작업 기록·리뷰·검증 스킬을 Codex의 `.agents/skills/`와 Claude Code의 `.claude/skills/`에 설치한다. 부분 설치에서도 통합 진입점을 쓸 수 있다. 요청에 맞는 플로우가 빠져 있으면 해당 설치 옵션을 안내한다.
+플로우 하나만 설치하려면 끝에 `--flow issue`, `--flow feature`, `--flow infra`, `--flow sre`, `--flow docs` 중 하나를 붙인다. 선택한 플로우와 통합 진입점, 공통 직군 지침과 스킬을 Codex의 `.agents/skills/`와 Claude Code의 `.claude/skills/`에 설치한다. 부분 설치에서도 통합 진입점을 쓸 수 있다. 요청에 맞는 플로우가 빠져 있으면 해당 설치 옵션을 안내한다.
 
 같은 진입점에 목적과 종료 지점을 적는다.
 
@@ -26,6 +27,7 @@ $jarvis-workflow 일정 수정 후 상대 화면에 이전 시간이 남아. 재
 $jarvis-workflow 공유 일정을 CSV로 내보내고 싶어. 명세까지만 만들어줘.
 $jarvis-workflow 앱 차트의 환경별 values와 Service 연결을 배포 없이 확인해줘.
 $jarvis-workflow 알림 쓰기 오류가 늘었어. 첨부한 지표와 코드로 원인 후보와 회복 여부를 확인해줘.
+$jarvis-workflow 처음 온 개발자가 따라 할 수 있게 README의 설치와 실행 예시를 최신화해줘.
 ```
 
 기존 프로젝트에도 같은 설치 명령을 다시 실행하면 통합 진입점이 추가된다. 설치기는 내용이 같은 파일을 재사용한다. 이전 버전이나 로컬 편집본과 내용이 다르면 충돌 경로를 출력하고 쓰기 전에 중단한다. 업그레이드할 때는 그 경로의 변경을 검토한 뒤 새 버전과 병합하거나 기존 파일을 백업해 옮기고 다시 실행한다.
@@ -84,6 +86,7 @@ $jarvis-workflow 달력 알림을 누르면 해당 날짜가 이미 열린 창�
 | 배포·클라우드 선언 | [DevOps](shared/skills/jarvis-workflow/references/devops.md)가 배포 입력과 선언을 맡고, 공급자 리소스는 [클라우드 담당](shared/skills/jarvis-workflow/references/cloud.md)이 검토한다. |
 | 운영 장애·지연 | [SRE](shared/skills/jarvis-workflow/references/sre.md)가 영향을 분석하고 증거에 따라 DBA·백엔드·DevOps 등을 호출하도록 조율자에게 요청한다. |
 | 접근 제어·병목·비용 | 해당 근거가 있을 때 [보안](shared/skills/jarvis-workflow/references/security.md), [성능](shared/skills/jarvis-workflow/references/performance.md), [비용](shared/skills/jarvis-workflow/references/cost.md) 담당자가 자문한다. |
+| README 작성·갱신 | [문서화 담당자](shared/skills/jarvis-workflow/references/documentation.md)가 실제 구현과 사용 절차를 대조하고 해당 문서만 편집한다. |
 
 예를 들어 화면·앱 쿼리·마이그레이션이 필요한 기능이라면 조율자가 다음처럼 [작업 인계](shared/skills/jarvis-memory/SKILL.md)에 배정 정보를 넣는다.
 
@@ -101,7 +104,7 @@ $jarvis-workflow 달력 알림을 누르면 해당 날짜가 이미 열린 창�
 
 이슈는 QA의 재현에서 시작해 필요할 때 기획·설계를 부른다. 인프라 검증은 설계와 DevOps가 릴리스 입력을 추적하고 QA가 로컬에서 확인한다. 검증만 요청하면 실패를 보고하고 종료한다. 각 플로우를 이름으로 직접 호출해 기존 단계별 절차를 실행할 수도 있다.
 
-리뷰 또는 QA에서 실패하면 조율자는 **요구사항 충돌은 기획, 계약 오류는 설계, 구현 결함은 해당 작업의 개발 담당자, 테스트 오류는 QA**에 돌려보낸다. 예를 들어 A1만 구현 결함으로 실패하면 A1의 증거를 담당자에게 전달하고, 수정 후에는 A1과 나머지 필수 회귀 항목을 새 버전에서 다시 확인한다. 미실행 항목이 있거나 이전 버전의 결과가 섞이면 완료할 수 없다. 같은 실패에 새 근거가 없으면 중단하고, 자동 재배정은 리뷰와 QA를 합쳐 요청당 최대 두 번 수행한다. [인계 형식과 판정 절차](shared/skills/jarvis-workflow/references/dispatch.md)
+리뷰 또는 QA에서 실패하면 조율자는 요구사항 충돌은 기획, 계약 오류는 설계, 코드나 문서 오류는 해당 작업의 작성자, 테스트 오류는 QA에 돌려보낸다. 수정 후에는 실패한 항목과 나머지 필수 회귀 항목을 새 버전에서 다시 확인한다. 미실행 항목이 있거나 이전 버전의 결과가 섞이면 완료할 수 없다. 같은 실패에 새 근거가 없으면 중단하고, 자동 재배정은 리뷰와 QA를 합쳐 요청당 최대 두 번 수행한다. [인계 형식과 판정 절차](shared/skills/jarvis-workflow/references/dispatch.md)
 
 Jarvis 루트에서 아래 명령으로 두 클라이언트의 설치본에 대해 담당자 선택, 재검증, 차단 조건을 테스트할 수 있다.
 
@@ -139,6 +142,8 @@ GITLEAKS_BIN=/path/to/gitleaks python3 -m unittest discover -s tests -p 'test_gi
 
 vvue 프론트·백엔드·k8s-gitops의 새 로컬 복제본에서도 스테이징된 테스트용 비밀값과 후속 커밋에서 삭제된 비밀값을 각각 차단했다. 이 검증에서는 원격에 푸시하지 않았다.
 
+## 플로우별 설정
+
 ### 이슈 처리 설정
 
 이슈 플로우가 설치하는 `.jarvis/jira.json`에서 프로젝트를 지정한다. 기본값은 vvue 프로젝트의 KAN 보드와 작업(Task) 유형이다. Jira 발행을 요청하면 연결된 Jira 도구 또는 API를 사용한다. [Jira 연동](flows/issue/skills/jarvis-issue-workflow/references/jira.md) · [이슈 작성 예시](flows/issue/examples/couple-calendar.md)
@@ -165,9 +170,23 @@ Claude Code는 두 번째 줄에 `specify init my-project --integration claude`�
 
 운영 진단은 요청할 때 실행하며 `verify`로만 저장된다. 운영 SQL 실행, 재시작, 배포, 알림 발송, Jira 변경은 수행하지 않는다. QA는 진단 참여자와 분리한다. 후속 관측 자료가 없으면 회복 여부는 미확인으로 남긴다. 기존 진단을 다시 열면 `diagnosis`에서 진단 요약, `verified`와 `findings`에서 통과 근거와 남은 문제를 볼 수 있다. 로컬 수정 요청은 새 작업으로 분리한다.
 
+### 프로젝트 README 작성과 업데이트
+
+문서화만 설치할 때는 `python3 jarvis.py init /path/to/project --flow docs`를 실행한다. 전체 설치에는 문서화도 포함된다.
+
+```text
+$jarvis-workflow 이 프로젝트 README를 새로 작성해줘. 처음 실행하는 방법과 테스트 방법을 포함해줘.
+$jarvis-workflow 이번 CLI 변경에 맞춰 tools/README.md의 예시만 갱신해줘.
+$jarvis-workflow README의 설명과 코드가 다른 부분만 찾아줘. 파일은 수정하지 마.
+```
+
+[공통 README 스킬](shared/skills/jarvis-readme/SKILL.md)은 현재 코드와 설정에서 명령과 옵션을 확인한다. 기존 문서의 편집 내용과 관련 없는 절은 보존한다. 검토만 요청하면 불일치와 근거를 보고한다.
+
+기능·이슈·인프라 작업에서 설치법이나 환경 변수, 공개 API, 실행 방법이 바뀌면 문서화 담당자가 영향을 확인한다. 문서 변경이 필요하고 요청 범위에 포함되면 원래 플로우에 문서 작업을 추가한다. 이 경우 `--flow docs`를 따로 설치할 필요가 없다. QA에서 예시만 실패하면 해당 README를 쓴 담당자에게 돌아간다. [문서 작업 배정 기준](shared/skills/jarvis-workflow/references/dispatch.md#문서-작업)
+
 ## 공통 스킬
 
-네 플로우는 [jarvis-verify](shared/skills/jarvis-verify/SKILL.md)에 **대상 버전, 시나리오, 기대 결과**를 전달한다. 이슈는 재현 기록, 기능은 명세의 인수 조건, 인프라는 환경별 릴리스 입력과 리소스 관계, 운영 진단은 관측 구간과 검증할 주장을 사용한다. 검증은 항목별 실제값, 판정(통과·실패·미실행), 실행 증거를 반환한다. 프론트 하네스에서는 실제 화면의 공용 컴포넌트와 프로젝트 색상 팔레트 적용 여부도 확인한다.
+모든 플로우는 [jarvis-verify](shared/skills/jarvis-verify/SKILL.md)에 **대상 버전, 시나리오, 기대 결과**를 전달한다. 이슈는 재현 기록, 기능은 명세의 인수 조건, 인프라는 환경별 릴리스 입력과 리소스 관계, 운영 진단은 관측 구간과 검증할 주장, 문서화는 README의 명령·예시와 링크를 사용한다. 검증은 항목별 실제값, 판정(통과·실패·미실행), 실행 증거를 반환한다. 프론트 하네스에서는 실제 화면의 공용 컴포넌트와 프로젝트 색상 팔레트 적용 여부도 확인한다.
 
 ## vvue에서 확인한 에이전트 분업
 

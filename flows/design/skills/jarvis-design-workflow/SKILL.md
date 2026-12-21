@@ -7,6 +7,8 @@ description: 제품 구현 없이 화면 디자인, UX 흐름, 상태별 시안�
 
 직접 호출할 때는 [통합 진입점](../jarvis-workflow/SKILL.md)의 위임과 기록 절차를 적용한다. 위임받은 에이전트는 맡은 단계만 실행한다.
 
+변경 작업은 조율자가 [프로젝트 티켓 설정](../jarvis-workflow/SKILL.md#프로젝트-티켓-설정)을 확인하고 작업 ID와 티켓을 연결한 뒤 시작한다.
+
 1. 조율자가 대상 화면과 요청한 산출물, [프로젝트 맥락](../jarvis-context/SKILL.md)을 확인한다. `flow: design`, `work: {"D1":"design"}`으로 [작업 기록](../jarvis-memory/SKILL.md)을 남긴다. `paths`에는 시안 또는 명세 파일과 관련 공용 컴포넌트·토큰 근거를 포함한다.
 2. 파일 작성·갱신은 `mode: change`, `next: design`으로 [디자이너](../jarvis-workflow/references/designer.md)를 호출한다. 대화에서만 제안하거나 검토할 때는 `mode: verify`, `next: consult`로 읽기 전용 진행한다. 제안만 요청하면 결과를 반환하고 `stopped`로 끝낸다.
 3. 디자이너는 [UI 설계](../jarvis-ui-design/SKILL.md)를 사용해 배정된 산출물을 전달한다. 실제 제품 코드나 외부 디자인 파일을 임의로 수정하지 않는다. 작성자는 `assignees`에 기록한다.

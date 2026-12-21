@@ -7,6 +7,8 @@ description: 기존 동작을 유지하는 리팩터링, 성능 개선, 기술 �
 
 직접 호출하면 [통합 진입점](../jarvis-workflow/SKILL.md)의 위임과 기록 절차를 적용한다. 위임받으면 담당 단계만 수행한다. 요청한 종료 지점과 허용된 경로를 먼저 확인한다.
 
+변경 작업은 조율자가 [프로젝트 티켓 설정](../jarvis-workflow/SKILL.md#프로젝트-티켓-설정)을 확인하고 작업 ID와 티켓을 연결한 뒤 시작한다.
+
 1. 조율자가 [맥락](../jarvis-context/SKILL.md)과 [작업 기록](../jarvis-memory/SKILL.md)을 읽는다. `flow: maintenance`, `next: consult`로 [업무별 인계 규격](../jarvis-workflow/references/activities.md)에 따라 영역과 업무 유형을 지정한다. 반환된 `team`, `owners`, `skills`로 실제 역할을 호출한다. 분석·계획 요청은 변경 없이 결과를 남기고 `stopped`에서 끝낸다.
 2. 담당자가 [분석](../jarvis-code-analysis/SKILL.md)한다. 여러 모듈의 책임이 바뀌거나 기술 부채를 정리하면 [Tech Lead](../jarvis-workflow/references/tech-lead.md)가 순서와 범위를 검토한다. 리팩터링·부채는 [변경 계획](../jarvis-refactor-plan/SKILL.md), 성능은 성능 담당자의 [기준 측정](../jarvis-benchmark/SKILL.md)을 준비한다. 변경 전 [동작 검증](../jarvis-characterize/SKILL.md)과 근거를 `next: baseline`으로 저장한다. 보안 개선은 별도 허용·거부 조건으로 진행한다.
 3. 수정 권한이 있으면 `next: developer`로 저장한다. 직군별 담당자가 [리팩터링](../jarvis-refactor/SKILL.md), [성능 개선](../jarvis-optimize/SKILL.md), [보안 개선](../jarvis-harden/SKILL.md) 중 배정된 작업을 수행한다. 각 단계에서 회귀를 확인한다. 사용법에 영향이 있으면 [문서 절차](../jarvis-workflow/references/dispatch.md#문서-작업)를 적용한다.

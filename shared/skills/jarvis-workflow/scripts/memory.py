@@ -7,10 +7,11 @@ import sqlite3
 import subprocess
 
 from activities import baselines, scenarios, validate_candidate
+from adaptive import adapt, brief
 from project import database, digest, git, local_file
 from route_qa import failure_key, has_text, read_object, route
 from standards import bind, checks as reference_checks
-from team import assign
+from team import LEADS, assign
 
 
 def version(paths, candidate=None):
@@ -53,6 +54,19 @@ SAVE_NEXT = {
 }
 
 
+def plan(data):
+    """Preview the routing decision before any tracker or database write."""
+    if not has_text(data.get("flow")) or data["flow"] not in LEADS or not has_text(data.get("goal")):
+        raise ValueError(f"goal과 지원하는 flow가 필요합니다: {sorted(LEADS)}")
+    if data.get("mode") not in ("change", "verify") or not data.get("work"):
+        raise ValueError("mode(change 또는 verify)와 work가 필요합니다.")
+    if not isinstance(data.get("paths", []), list) or not all(has_text(p) for p in data.get("paths", [])):
+        raise ValueError("paths에 대상 파일 목록을 지정하세요.")
+    assignment = assign(data, None, {})
+    adapt(data, assignment, {})
+    return {"flow": data["flow"], "mode": data["mode"], **assignment}
+
+
 def checkpoint(data, previous):
     for field in ("flow", "goal", "handoff", "next"):
         if not has_text(data.get(field)):
@@ -93,6 +107,10 @@ def checkpoint(data, previous):
                                                  for k, v in required.items()):
         raise ValueError("required에 인수 조건 ID와 담당 작업 ID가 필요합니다.")
     assignment = assign(data, previous, required)
+    adapt(data, assignment, previous or {})
+    if (assignment.get("adaptive", {}).get("tier") == "XL" and stage in ("review", "qa")
+            and assignment["work"].keys() - assignment["assignees"].keys()):
+        raise ValueError("고위험 작업은 독립 검토 전에 모든 담당자 ID를 기록하세요.")
     if data["flow"] == "devops":
         if stage not in ("consult", "developer", "document", "review", "qa", "blocked", "stopped"):
             raise ValueError("DevOps 정책 검토와 로컬 구현 단계만 사용할 수 있습니다.")
@@ -119,10 +137,13 @@ def checkpoint(data, previous):
     references = bind(data, previous or {}, assignment, evidence_paths)
     paths = paths + sorted(evidence_paths.difference(paths))
     gates = scenarios(activities)
+    gates.update(assignment.get("adaptive", {}).get("checks", {}))
     gates.update(reference_checks(references.get("bindings", {})))
     if any(required.get(key, owner) != owner for key, owner in gates.items()):
         raise ValueError("업무별 자동 검증 조건의 담당 작업을 변경할 수 없습니다.")
     required = {**required, **gates}
+    if previous and assignment.get("adaptive", {}).get("checks") and set(previous["paths"]) - set(paths):
+        raise ValueError("위험·통합 검증의 기존 입력 경로를 유지하세요. 범위가 달라지면 새 작업으로 분리하세요.")
     if gates and stage in ("review", "qa") and activities.keys() - required.values():
         raise ValueError("혼합 작업의 각 담당 작업 ID에 검증 조건이 필요합니다.")
     if stage in ("review", "qa") and not required:
@@ -190,8 +211,7 @@ def record(db, job, state, stage, report):
                          for check in report["checks"] if check["status"] != "pass"]
     if state["flow"] == "sre":
         state["diagnosis"] = state["handoff"]
-    if stage == "qa" and (state["flow"] == "sre" or state.get("bindings")
-                          or "readme" in state.get("work", {}).values() or scenarios(state.get("activities", {}))):
+    if stage == "qa":
         state["verified"] = {check["id"]: check["evidence"] for check in report["checks"]
                              if check["status"] == "pass"}
         measurements = {}
@@ -246,9 +266,10 @@ def execute(db, args):
     rev, state = (row["rev"], json.loads(row["state"])) if row else (0, None)
     if not row and args.action != "save":
         raise ValueError("저장된 작업 ID를 찾을 수 없습니다.")
-    if args.action == "resume":
+    if args.action in ("resume", "brief"):
         current = version(state["paths"], state.get("candidate"))
-        return dict(state, job=args.job, rev=rev, stale=state["version"] != current)
+        resumed = dict(state, job=args.job, rev=rev, stale=state["version"] != current)
+        return brief(resumed, args.task) if args.action == "brief" else resumed
     if args.rev != rev:
         raise ValueError(f"현재 rev는 {rev}입니다. 저장된 작업을 다시 읽으세요.")
     if state and state["next"] in ("done", "reported"):
@@ -269,6 +290,10 @@ def main():
     commands.add_parser("list")
     commands.add_parser("recall").add_argument("paths", nargs="+")
     commands.add_parser("resume").add_argument("job")
+    commands.add_parser("plan").add_argument("file", type=Path)
+    packet = commands.add_parser("brief")
+    packet.add_argument("job")
+    packet.add_argument("task")
     for action in ("save", "review", "qa"):
         command = commands.add_parser(action)
         command.add_argument("job")
@@ -276,8 +301,11 @@ def main():
         command.add_argument("--rev", type=int, required=True)
     args = parser.parse_args()
     try:
-        with database() as db:
-            result = execute(db, args)
+        if args.action == "plan":
+            result = plan(read_object(args.file))
+        else:
+            with database() as db:
+                result = execute(db, args)
     except (OSError, ValueError, sqlite3.Error, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(json.dumps(result, ensure_ascii=False))

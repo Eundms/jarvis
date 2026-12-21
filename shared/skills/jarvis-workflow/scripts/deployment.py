@@ -1,4 +1,4 @@
-"""Record evidence about an existing release. Never invoke a deployment system."""
+"""Gate promotion and record evidence locally. Never invoke a deployment system."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-from activities import validate_candidate
+from activities import scenarios, validate_candidate
 from memory import version
 from project import database
 from route_qa import has_text, read_object
@@ -45,16 +45,35 @@ def stale(state):
         return True
 
 
-def plan(db, job, data):
+def checked_release(db, job):
+    """Read the authoritative QA result inside the plan or start transaction."""
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'").fetchone():
         raise ValueError("저장된 작업이 없습니다. 먼저 릴리즈 QA를 완료하세요.")
     row = db.execute("SELECT state FROM jobs WHERE job=?", (job,)).fetchone()
     release = json.loads(row[0]) if row else {}
-    if (release.get("flow") != "release" or release.get("next") != "done"
-            or release.get("last_stage") != "qa" or release["decision"]["decision"] != "passed"
-            or not release.get("required") or set(release["required"]) != set(release.get("verified", {}))):
+    required = release.get("required", {})
+    verified = release.get("verified", {})
+    work = release.get("work", {})
+    qa = release.get("last_agent")
+    if (release.get("flow") != "release" or release.get("mode") != "verify"
+            or release.get("next") != "done" or release.get("last_stage") != "qa"
+            or release.get("decision", {}).get("decision") != "passed"
+            or list(work.values()) != ["release"] or not scenarios(work).items() <= required.items()
+            or not release.get("adaptive", {}).get("checks", {}).items() <= required.items()
+            or required.keys() != verified.keys() or not all(map(has_text, verified.values()))
+            or not has_text(qa) or not release.get("paths") or not has_text(release.get("version"))):
         raise ValueError("독립 QA를 통과한 릴리즈 작업 ID가 필요합니다.")
-    validate_candidate(release["candidate"])
+    managers = release.get("assignees", {})
+    participants = [*managers.values(), *release.get("analysts", []), *release.get("developers", [])]
+    if (managers.keys() != work.keys() or not all(map(has_text, participants))
+            or qa.strip() in {person.strip() for person in participants}):
+        raise ValueError("릴리즈 담당자와 독립된 QA 근거가 필요합니다.")
+    validate_candidate(release.get("candidate"))
+    return release
+
+
+def plan(db, job, data):
+    release = checked_release(db, job)
     if data.get("version") != release["version"] or stale(release):
         raise ValueError("QA를 통과한 버전과 현재 릴리즈가 다릅니다. 다시 검증하세요.")
     if (set(data) != {"version", "environments"} or not isinstance(data["environments"], list)
@@ -100,7 +119,18 @@ def describe(state):
     return dict(state, stale=outdated, environments=environments)
 
 
-def record(state, event):
+def check_start(db, job, state, event):
+    release = checked_release(db, job)
+    if (state["job"] != job or release["last_agent"] != state["qa"]
+            or any(release[k] != state[k] for k in ("version", "paths", "candidate"))):
+        raise ValueError("배포 계획이 현재 릴리즈 QA 근거와 일치하지 않습니다.")
+    last = next((e for e in reversed(state["history"]) if e["environment"] == event["environment"]), {})
+    if (last.get("action") != "approve" or last.get("version") != state["version"]
+            or not has_text(last.get("actor")) or not has_text(last.get("evidence"))):
+        raise ValueError("해당 환경의 승인 근거를 확인하세요.")
+
+
+def record(db, job, state, event):
     required = {"version", "environment", "action", "actor", "evidence"}
     require_text(event, *sorted(required))
     action = event["action"]
@@ -131,6 +161,8 @@ def record(state, event):
         require_text(event, "health")
     if set(event) != required:
         raise ValueError(f"{action}에 허용된 항목을 확인하세요. {', '.join(sorted(required))}")
+    if action == "start":
+        check_start(db, job, state, event)
     state["rev"] += 1
     stage["state"] = target
     state["history"].append(dict(event, actor=event["actor"].strip(), at=now(),
@@ -155,28 +187,35 @@ def execute(db, args):
             raise ValueError("이미 배포 계획이 있습니다. status로 확인하세요.")
         state = plan(db, args.job, read_object(args.file))
         db.execute("INSERT INTO deployments VALUES (?,?)", (args.job, json.dumps(state)))
-    else:
-        if not row:
-            raise ValueError("배포 계획이 없습니다.")
-        state = json.loads(row[0])
-        if args.command == "record":
-            if args.rev != state["rev"]:
-                raise ValueError(f"현재 배포 rev는 {state['rev']}입니다. status로 다시 확인하세요.")
-            record(state, read_object(args.file))
-            db.execute("UPDATE deployments SET state=? WHERE job=?", (json.dumps(state), args.job))
-    return describe(state)
+        return describe(state)
+    if not row:
+        raise ValueError("배포 계획이 없습니다.")
+    state = json.loads(row[0])
+    if args.command == "status":
+        return describe(state)
+    if args.rev != state["rev"]:
+        raise ValueError(f"현재 배포 rev는 {state['rev']}입니다. status로 다시 확인하세요.")
+    event = read_object(args.file)
+    if args.command == "begin" and event.setdefault("action", "start") != "start":
+        raise ValueError("begin은 승인된 환경의 start만 허용합니다.")
+    record(db, args.job, state, event)
+    result = describe(state)
+    if event["action"] == "start" and result["stale"]:
+        raise ValueError("배포 시작 중 검증 입력이 변경됐습니다. 다시 검증하세요.")
+    db.execute("UPDATE deployments SET state=? WHERE job=?", (json.dumps(state), args.job))
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
-    for name in ("plan", "record", "status"):
+    for name in ("plan", "record", "begin", "status"):
         cmd = commands.add_parser(name)
         cmd.add_argument("job", help="QA를 통과한 릴리즈 작업 ID")
         if name != "status":
             cmd.add_argument("file", type=Path)
-        if name == "record":
+        if name in ("record", "begin"):
             cmd.add_argument("--rev", type=int, required=True)
     try:
         args = parser.parse_args()

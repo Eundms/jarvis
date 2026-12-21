@@ -27,6 +27,8 @@ $jarvis-workflow 공용 버튼 규칙을 바꾸면 어느 화면이 영향을 �
 
 ## 작업 시작과 재개
 
+새 작업은 [규모·위험별 인계](../shared/skills/jarvis-workflow/references/adaptive.md)를 먼저 확인한다. `plan`은 배정 미리보기, `save`는 실제 기록, `brief`는 담당 작업 하나의 요약, `resume`은 전체 상태 조회다. 배포는 검증한 릴리즈의 [적용 직전 검사](../shared/skills/jarvis-deployment/SKILL.md#적용-직전-실행-차단)를 거친다.
+
 ```text
 $jarvis-workflow 알림 태그가 겹치는 문제를 수정하고 검증해줘.
 $jarvis-workflow LOCAL-1 작업을 중단한 지점부터 이어서 마무리해줘.

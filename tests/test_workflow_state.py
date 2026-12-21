@@ -782,8 +782,19 @@ class WorkflowStateTests(InstalledWorkflow):
         state = self.submit("save", 0, task)
         self.assertEqual(state["owners"], {"W1": "frontend", "W2": "backend", "W3": "dba"})
         self.assertEqual(state["team"], {"lead": "planner", "advisors": ["designer", "security"]})
-        self.submit("review", 1, self.report(state, "data-1"), reject=True)
-        failed = self.submit("review", 1, self.report(state, "reviewer", fail=True), agent=".claude")
+        self.assertEqual(state["adaptive"]["tier"], "XL")
+        self.assertEqual(state["required"], {"A": "W2", "W1/risk/auth": "W1", "W3/risk/migration": "W3"})
+        self.submit("review", 1, self.report(state, "reviewer"), reject=True)
+
+        def report(current, actor, fail=False):
+            payload = self.report(current, actor, fail)
+            for key in ("W1/risk/auth", "W3/risk/migration"):
+                payload["checks"].append(dict(id=key, status="pass", expected="safe",
+                                              actual="safe", evidence="permission and migration fixture"))
+            return payload
+
+        self.submit("review", 1, report(state, "data-1"), reject=True)
+        failed = self.submit("review", 1, report(state, "reviewer", fail=True), agent=".claude")
         self.assertEqual(failed["decision"]["assignments"],
                          [{"task": "W2", "role": "backend", "agent": "api-1", "ids": ["A"]}])
         self.submit("save", 2, dict(task, required={"A": "W3"}), reject=True)
@@ -796,9 +807,10 @@ class WorkflowStateTests(InstalledWorkflow):
         self.assertEqual(saved["owners"], state["owners"])
         self.assertEqual(saved["team"], state["team"])
         self.assertEqual(saved["assignees"]["W1"], "web-1")
-        self.submit("review", 3, self.report(saved, "api-1"), reject=True)
-        reviewed = self.submit("review", 3, self.report(saved, "r"))
-        failed = self.submit("qa", 4, self.report(reviewed, "qa", fail=True))
+        self.submit("review", 3, report(state, "r"), reject=True)
+        self.submit("review", 3, report(saved, "api-1"), reject=True)
+        reviewed = self.submit("review", 3, report(saved, "r"))
+        failed = self.submit("qa", 4, report(reviewed, "qa", fail=True))
         self.assertEqual(failed["decision"]["assignments"][0]["role"], "backend")
         self.assertEqual(failed["decision"]["assignments"][0]["agent"], "api-2")
 

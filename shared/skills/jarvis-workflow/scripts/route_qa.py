@@ -40,6 +40,7 @@ def route(task, report):
         raise ValueError("required에 필수 시나리오와 담당 작업 ID를 지정하세요.")
 
     gates = scenarios(task.get("activities", {}))
+    gates.update(task.get("adaptive", {}).get("checks", {}))
     references = reference_checks(task.get("bindings", {}))
     gates.update(references)
     if any(required.get(key) != owner for key, owner in gates.items()):

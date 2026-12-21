@@ -196,10 +196,14 @@ def doctor(source, project):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("init", "update", "doctor", "list", "status", "resume", "refs", "install-hooks"):
+    for name in ("init", "update", "doctor", "list", "status", "resume", "plan", "brief", "refs", "install-hooks"):
         cmd = commands.add_parser(name)
-        if name == "resume":
+        if name in ("resume", "brief"):
             cmd.add_argument("job", help="이어갈 작업 ID")
+        if name == "brief":
+            cmd.add_argument("task", help="담당 작업 ID")
+        if name == "plan":
+            cmd.add_argument("file", type=Path, help="조율자가 분해한 요청 JSON")
         if name == "refs":
             cmd.add_argument("project", type=Path)
             cmd.add_argument("paths", nargs="+", help="프로젝트 루트 기준의 파일 경로")
@@ -236,7 +240,12 @@ def main():
                 script, action = scripts / "standards.py", ["--", *args.paths]
             else:
                 script = scripts / "memory.py"
-                action = ["list"] if args.command == "status" else ["resume", args.job]
+                if args.command == "plan":
+                    action = ["plan", args.file.resolve()]
+                elif args.command == "brief":
+                    action = ["brief", args.job, args.task]
+                else:
+                    action = ["list"] if args.command == "status" else ["resume", args.job]
             result = subprocess.run([sys.executable, "-B", script, *action], cwd=project)
             sys.exit(result.returncode)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

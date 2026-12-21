@@ -12,11 +12,15 @@ M=.agents/skills/jarvis-workflow/scripts/memory.py
 python3 -B "$M" list
 python3 -B "$M" resume LOCAL-1
 python3 -B "$M" recall public/push-notifications.js harness
+python3 -B "$M" plan request.json
+python3 -B "$M" brief LOCAL-1 PUSH-1
 ```
 
 - 명시한 작업 ID나 일치하는 미완료 작업을 찾는다. 여러 후보가 있으면 목표와 범위를 대조한다. 새 작업에는 고유한 ID를 쓴다. 이전 기록에서 외부 작업 권한을 가져오지 않는다.
 - `resume`의 `next`에서 이어갈 단계를 확인한다. 이전 인계 내용 `handoff`와 최근 판정 `decision`, `findings`를 실제 파일과 대조한다. `stale: true`이면 HEAD 또는 입력 파일이 변경됐다. 이전 판정 사용을 멈추고 변경 범위와 맥락을 재확인해 새 인계를 저장한다. 미완료 외부 작업은 현재 상태를 조회한 뒤 이어간다.
 - `recall`은 지정한 파일 또는 디렉터리와 겹치는 실패만 최신순으로 반환한다. 재현 가능한 회귀 항목을 현재 작업의 필수 조건에 연결한다.
+
+`plan`은 [등급과 직군 미리보기](../jarvis-workflow/references/adaptive.md)다. 실제 인계 때도 같은 입력으로 분류한다. `brief`는 저장된 작업에서 담당 작업 ID 하나의 조건과 근거를 추린다. 재배정 시 담당자에게 해당 결과와 수정 경로를 주고, 리뷰·QA에는 `resume` 전체 결과를 전달한다.
 
 ## 단계 인계
 

@@ -36,6 +36,7 @@ SIGNALS = {
     "provider": "cloud",
     "access": "security",
     "reliability": "sre",
+    "incident": "sre",
     "bottleneck": "performance",
     "spend": "cost",
     "usage": "documentation",
@@ -80,6 +81,8 @@ def assign(data, previous, required):
         raise ValueError(f"work에 작업 ID와 작업 영역을 지정하세요: {sorted(DOMAINS)}")
     if not isinstance(signals, list) or not all(isinstance(s, str) and s in SIGNALS for s in signals):
         raise ValueError(f"signals에는 확인한 근거의 종류를 지정하세요: {sorted(SIGNALS)}")
+    if "incident" in signals and flow != "sre":
+        raise ValueError("진행 중인 장애는 sre 플로우에서 읽기 전용으로 진단하세요.")
     if mode == "change" and READ_ONLY.intersection(work.values()):
         raise ValueError("운영 진단과 릴리즈 검증은 변경 작업과 분리하세요.")
     domains = set(work.values())

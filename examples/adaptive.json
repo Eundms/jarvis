@@ -1,0 +1,11 @@
+{
+  "flow": "issue",
+  "mode": "change",
+  "goal": "공유 일정 버튼의 오타 수정",
+  "paths": [
+    "src/calendar/ShareButton.tsx"
+  ],
+  "work": {
+    "FE-1": "ui"
+  }
+}

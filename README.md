@@ -6,7 +6,7 @@ Codex에서는 `$jarvis-workflow <요청>`, Claude Code에서는 `/jarvis-workfl
 
 ```mermaid
 flowchart TD
-    A["jarvis-workflow"] --> B{"무엇을 하려는가?"}
+    A["jarvis-workflow"] --> T["규모·위험·필요 직군 판단"] --> B{"무엇을 하려는가?"}
     B -->|기존 동작 복구| I["이슈 처리"]
     B -->|새 동작 추가| F["기능 개발"]
     B -->|동작 유지와 개선| M["유지보수"] --> D
@@ -33,6 +33,26 @@ flowchart TD
 ```
 
 **재현까지만** 요청하면 재현 결과에서, **명세까지만** 요청하면 명세에서 멈춘다. 검증만 요청한 경우 실패해도 파일을 수정하지 않는다.
+
+## 어떤 작업에 몇 명을 배정할까?
+
+조율자가 요청과 프로젝트 근거를 읽고 [작업 규모와 위험](shared/skills/jarvis-workflow/references/adaptive.md)을 판단한다. 예를 들어 일반 버튼 오타는 FE가 바로 확인한다. 로그인 버튼의 같은 오타는 인증 위험을 먼저 확인한다. 구현 변경은 항상 독립 리뷰와 별도 QA가 검증한다.
+
+| 등급 | 대표 사례 | 처리 방법 |
+|---|---|---|
+| S | 단일 화면·문서의 오타 | 같은 직군의 수정·검증을 기존 Jira 단계에 묶는다. |
+| M | 일반 API 결함 | 원래 담당 직군과 필요한 자문만 부른다. |
+| L | 신규 기능·여러 저장소·릴리즈 | 계약과 의존 순서를 확인하고 독립된 작업을 병렬로 진행한다. |
+| XL | 인증·결제·개인정보·운영 데이터·이행·아키텍처·운영 배포 | 영향과 복구 방법을 검토하고 위험별 필수 QA를 추가한다. |
+| Incident | 운영 장애 | SRE가 읽기 전용으로 진단한다. 실제 수정과 복구는 별도 인계한다. |
+
+평소에는 `$jarvis-workflow`에 자연어로 요청한다. 개발자가 직접 시험할 때는 Jarvis 루트에서 아래 명령으로 [예시 입력](examples/adaptive.json)을 확인한다. 티켓 생성이나 작업 저장 없이 배정 결과를 출력한다.
+
+```sh
+./jarvis plan examples/adaptive.json
+```
+
+같은 담당자에게 여러 작업을 묶을 때 `./jarvis brief LOCAL-1 FE-1 /path/to/project`로 해당 담당 작업의 인계만 조회한다. 두 ID는 실제 저장된 작업과 담당 작업 ID로 바꾼다. 리뷰와 QA는 전체 조건을 사용한다. 기존 설치는 `./jarvis update /path/to/project`로 갱신한다.
 
 ## 처음 사용하기
 
@@ -106,6 +126,8 @@ python3 -B .agents/skills/jarvis-workflow/scripts/deployment.py status REL-21
 ```
 
 이 명령은 현재 체크아웃에 저장한 이력을 보여준다. 실제 환경의 최신 상태는 배포 시스템과 관측 자료에서 확인한다. 배포와 롤백은 조율자가 각각 명시적으로 허용받은 범위에서만 실행한다.
+
+Jenkins에서는 빌드와 실제 적용을 분리한다. [적용 직전 검사](shared/skills/jarvis-deployment/SKILL.md#적용-직전-실행-차단)의 `deployment.py begin`이 승인, QA 근거, 실제 후보와 앞선 환경을 다시 대조해 한 실행만 통과시킨다. 명령이 성공한 경우에만 다음 적용 단계를 실행하도록 파이프라인에 연결한다. Jarvis 설치만으로 기존 Jenkins 작업이 바뀌지는 않는다.
 
 ## Jira에서 사용자 요구와 커밋을 연결하는 방법
 

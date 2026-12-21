@@ -210,6 +210,9 @@ def main():
         if name == "install-hooks":
             cmd.add_argument("--gitleaks", metavar="PATH")
             cmd.add_argument("--config", type=Path)
+            auth = cmd.add_mutually_exclusive_group()
+            auth.add_argument("--jira-reader", metavar="PATH", help="신뢰하는 Jira 조회 실행 파일의 절대 경로")
+            auth.add_argument("--jira-rest", action="store_true", help="기존 조회 프로그램 대신 Jira Cloud API 사용")
     args = parser.parse_args()
     project = args.project.expanduser().resolve()
     source = Path(__file__).resolve().parent
@@ -218,7 +221,7 @@ def main():
     try:
         if args.command == "install-hooks":
             from jarvis_gitleaks import install as install_hooks
-            install_hooks(project, args.gitleaks, args.config)
+            install_hooks(project, args.gitleaks, args.config, args.jira_reader, args.jira_rest)
         elif args.command in ("init", "update"):
             install(source, project, args.flow, update=args.command == "update")
         elif args.command == "doctor":

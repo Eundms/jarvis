@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+import tickets
+
 HERE = Path(__file__).resolve().parent
 RULE_FILES = (".githooks/gitleaks.toml", ".gitleaks.toml")
 
@@ -56,6 +58,8 @@ def commit(oid):
 
 def check_push(settings, updates, remote):
     known_remote = None
+    jira = settings.get("jira")
+    verified = set()
     for line in updates.splitlines():
         _, tip_oid, _, old_oid = line.split()
         if not tip_oid.strip(b"0"):
@@ -79,6 +83,13 @@ def check_push(settings, updates, remote):
         check_paths(git("log", "--format=", "--name-only", "--diff-filter=AMT", "-z",
                         *history, *revisions, "--"))
         scan(settings, ["--log-opts=" + " ".join(history + revisions)])
+        if jira:
+            messages = git("log", "--format=%B", "-z", *revisions, "--")
+            for message in messages.removesuffix(b"\0").split(b"\0"):
+                key = tickets.ticket_key(message.partition(b"\n")[0].decode("utf-8"), jira["project"])
+                if key not in verified:
+                    tickets.validate(jira, key)
+                    verified.add(key)
 
 
 def previous(settings, event, args, data=None):
@@ -96,6 +107,12 @@ def main():
         previous(settings, event, args)
         check_paths(git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=AMT", "-z", "--"))
         scan(settings, ["--pre-commit", "--staged"])
+    elif event in ("prepare-commit-msg", "commit-msg") and args:
+        previous(settings, event, args)
+        jira = settings["jira"]
+        subject = Path(args[0]).read_bytes().partition(b"\n")[0].decode("utf-8")
+        key = tickets.ticket_key(subject, jira["project"])
+        tickets.validate(jira, key)
     elif event == "pre-push" and len(args) == 2:
         updates = sys.stdin.buffer.read()
         check_push(settings, updates, args[1])

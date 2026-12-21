@@ -1,4 +1,5 @@
 """Install a checkout-local hook chain without modifying the previous hooks directory."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+from .tickets import policy
 
 SOURCE = Path(__file__).resolve().parent
 # Dangling links leave absent hooks inactive and also pick up later installs.
@@ -18,7 +21,64 @@ p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change
 reference-transaction""".split()
 
 
-def install(project, binary=None, rules_file=None):
+MESSAGES = ("prepare-commit-msg", "commit-msg")
+LEGACY_GATE = "35adbedc310ed950addb44894e7499e75407fe2eec7dbc994891784d0c1f6840"
+
+
+def wrapper(dest, event):
+    return (f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -B '
+            f'{shlex.quote(str(dest / "gate.py"))} {event} "$@"\n')
+
+
+def replace_file(target, data, mode=0o600):
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(data)
+            stream.flush()
+            os.fchmod(stream.fileno(), mode)
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def enable_jira(dest, settings, jira):
+    """Upgrade only Jarvis-owned files, never follow a link into the original hooks."""
+    old = settings.get("jira")
+    if old and (not jira or (old["site"], old["project"]) != (jira["site"], jira["project"])):
+        raise ValueError("기존 Jira 사이트와 프로젝트 설정을 유지하세요.")
+    if not jira:
+        return
+    hooks = dest / "hooks"
+    for event in MESSAGES:
+        path = hooks / event
+        if old:
+            owned = not path.is_symlink() and path.is_file() and path.read_text() == wrapper(dest, event)
+        else:
+            owned = path.is_symlink() and path.readlink() == Path(settings["previous_hooks"]) / event
+        if not owned:
+            raise ValueError(f"로컬 훅 변경을 확인하세요: {event}")
+    gate = dest / "gate.py"
+    checksums = settings.get("managed", {"gate.py": LEGACY_GATE})
+    for name in ("gate.py", "tickets.py"):
+        target = dest / name
+        if target.is_symlink() or (target.exists() and
+                hashlib.sha256(target.read_bytes()).hexdigest() != checksums.get(name)):
+            raise ValueError(f"로컬 검사기 변경을 확인하세요: {name}")
+    settings.update(jira=jira, managed=managed_files())
+    replace_file(dest / "tickets.py", (SOURCE / "tickets.py").read_bytes())
+    replace_file(gate, (SOURCE / "gate.py").read_bytes())
+    replace_file(dest / "settings.json", (json.dumps(settings) + "\n").encode())
+    for event in MESSAGES:
+        replace_file(hooks / event, wrapper(dest, event).encode(), 0o755)
+
+
+def managed_files():
+    return {name: hashlib.sha256((SOURCE / name).read_bytes()).hexdigest()
+            for name in ("gate.py", "tickets.py")}
+
+
+def install(project, binary=None, rules_file=None, jira_reader=None, jira_rest=False):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(project), *args], text=True).rstrip("\n")
 
@@ -42,7 +102,10 @@ def install(project, binary=None, rules_file=None):
             raise ValueError("기존 설치의 탐지 규칙 구성이 다릅니다.")
         if not os.access(settings["binary"], os.X_OK):
             raise ValueError("설치 시 지정한 Gitleaks 실행 파일을 찾을 수 없습니다.")
-        print(f"Jarvis 보안 훅이 이미 설치되어 있습니다: {root}")
+        if not jira_rest and not jira_reader and settings.get("jira"):
+            jira_reader = settings["jira"]["reader"]
+        enable_jira(dest, settings, policy(project, jira_reader))
+        print(f"Jarvis 보안 훅 설치 확인 완료: {root}")
         return
     if os.path.lexists(dest):
         raise ValueError(f"기존 로컬 설치 경로를 확인하세요: {dest}")
@@ -54,24 +117,28 @@ def install(project, binary=None, rules_file=None):
     rules = [name for name in (".githooks/gitleaks.toml", ".gitleaks.toml") if (root / name).is_file()]
     if extra and extra not in rules:
         rules.append(extra)
-    settings = {"binary": executable, "previous_hooks": str(current), "required_rules": rules}
+    jira = policy(project, jira_reader)
+    settings = {"binary": executable, "previous_hooks": str(current), "required_rules": rules,
+                "jira": jira, "managed": managed_files()}
 
     with tempfile.TemporaryDirectory(dir=gitdir) as temporary:
         package = Path(temporary) / "package"
         hooks = package / "hooks"
         hooks.mkdir(parents=True)
-        for name in ("gate.py", "gitleaks.toml"):
+        for name in ("gate.py", "tickets.py", "gitleaks.toml"):
             shutil.copyfile(SOURCE / name, package / name)
         (package / "settings.json").write_text(json.dumps(settings) + "\n")
-        for event in ("pre-commit", "pre-push"):
-            wrapper = hooks / event
-            wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} '
-                               f'{shlex.quote(str(dest / "gate.py"))} {event} "$@"\n')
-            wrapper.chmod(0o755)
+        events = {"pre-commit", "pre-push"}
+        if jira:
+            events.update(MESSAGES)
+        for event in events:
+            file = hooks / event
+            file.write_text(wrapper(dest, event))
+            file.chmod(0o755)
         names = set(OTHER_HOOKS)
         if current.is_dir():
             names.update(entry.name for entry in current.iterdir())
-        for name in names - {"pre-commit", "pre-push"}:
+        for name in names - events:
             (hooks / name).symlink_to(current / name)
         git("config", "--file", str(package / "config"), "core.hooksPath", str(dest / "hooks"))
         package.rename(dest)
@@ -94,4 +161,4 @@ def install(project, binary=None, rules_file=None):
                         "--unset-all", key, cfg], capture_output=True)
         shutil.rmtree(dest)
         raise
-    print(f"Jarvis pre-commit·pre-push 설치 완료: {root}")
+    print(f"Jarvis {' · '.join(sorted(events))} 설치 완료: {root}")

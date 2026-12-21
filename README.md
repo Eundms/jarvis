@@ -15,6 +15,8 @@ flowchart TD
     B -->|장애 분석| O["읽기 전용 운영 진단"] --> Q
     B -->|README 갱신| W["문서화"] --> R
     B -->|버전과 릴리즈 준비| L["릴리즈 매니저가 후보 확정"] --> Q
+    B -->|환경별 배포 관리| P["DevOps가 QA를 통과한 후보 확인"]
+    P --> P1["환경별 승인·적용·상태 확인 기록"]
     B -->|배포 선언 확인| K["인프라"]
     I --> I1["증상 확인 → 티켓 → 재현"]
     F --> F1["Spec Kit 명세 → 계획 → 작업 분할"]
@@ -45,6 +47,7 @@ $jarvis-workflow 공유 일정을 CSV로 내보내고 싶어. 명세까지만 �
 $jarvis-workflow 기존 화면과 기능 정책, 디자인 시스템을 정리하고 다음 개발 작업이 참조하도록 연결해줘.
 $jarvis-workflow 앱 차트의 Service가 올바른 Pod를 선택하는지 배포 없이 확인해줘.
 $jarvis-workflow 이번 vvue 릴리즈 버전을 제안하고 프론트·백엔드·GitOps 후보의 QA 결과와 롤백 계획을 확인해줘.
+$jarvis-workflow 릴리즈 작업 REL-21의 스테이징 배포 기록을 확인하고 운영 배포 전에 남은 조건만 알려줘.
 ```
 
 | 하나만 설치할 때 붙이는 옵션 | 시작 전 확인할 사항 |
@@ -63,6 +66,18 @@ $jarvis-workflow 이번 vvue 릴리즈 버전을 제안하고 프론트·백엔�
 [릴리즈 매니저](shared/skills/jarvis-workflow/references/release-manager.md)는 기존 버전 정책에 따라 제품 버전을 제안하고 각 저장소의 커밋과 빌드 결과를 후보 하나로 묶는다. 포함 티켓과 변경 내역, 배포 순서와 롤백 계획도 관리한다. 모든 플로우에 포함되며 기존 설치는 `./jarvis update /path/to/project`로 갱신한다.
 
 독립 QA는 [같은 후보](shared/skills/jarvis-release/SKILL.md)의 호환성과 인수 조건, 복구 절차를 검증한다. 실패나 미검증 항목이 있으면 출시를 보류한다. 후보가 바뀌면 다시 검증한다. 태그 생성·게시·배포·공지는 명시적인 요청이 있을 때만 진행한다.
+
+## 환경별 배포는 어떻게 관리할까?
+
+QA를 통과한 릴리즈 작업 ID를 기준으로 [DevOps가 배포를 관리](shared/skills/jarvis-deployment/SKILL.md)한다. 예를 들어 스테이징에서 실제 버전과 서비스 상태를 확인해야 운영 환경의 승인 단계로 넘어갈 수 있다. 장애가 발생하면 진행을 멈추고 롤백 승인, 복구 대상과 복구 결과를 기록한다.
+
+설치한 프로젝트 루트에서 아래처럼 기록을 조회한다. `REL-21`은 실제 릴리즈 작업 ID로 바꾼다. Claude Code에서는 `.agents` 대신 `.claude`를 쓴다.
+
+```sh
+python3 -B .agents/skills/jarvis-workflow/scripts/deployment.py status REL-21
+```
+
+이 명령은 현재 체크아웃에 저장한 이력을 보여준다. 실제 환경의 최신 상태는 배포 시스템과 관측 자료에서 확인한다. 배포와 롤백은 조율자가 각각 명시적으로 허용받은 범위에서만 실행한다.
 
 ## Jira에서 사용자 요구와 커밋을 연결하는 방법
 
@@ -131,6 +146,7 @@ flowchart TD
     W --> A["역할별 작업 배정"]
     W --> M["memory.py · 인계 저장과 재개"]
     M --> DB[("체크아웃별 SQLite")]
+    W --> E["deployment.py · 환경별 배포 기록"] --> DB
     M --> R["route_qa.py · 검증 결과 판정"]
 ```
 

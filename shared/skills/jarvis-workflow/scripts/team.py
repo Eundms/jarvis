@@ -40,6 +40,8 @@ SIGNALS = {
     "usage": "documentation",
 }
 READ_ONLY = {"health", "db-health", "release"}
+# Deployment records reuse an approved release job without reopening the QA verdict.
+DEPLOYMENT_TEAM = {"lead": "devops", "advisors": ["release-manager", "qa", "sre"]}
 IMPLEMENTERS = {roles[0] for domain, roles in DOMAINS.items() if domain not in READ_ONLY}
 LEADS = {"sre": "sre", "feature": "planner", "issue": "qa", "infra": "architect",
          "docs": "documentation", "design": "designer", "maintenance": "tech-lead",

@@ -51,7 +51,7 @@ class InstalledWorkflow(unittest.TestCase):
         return {"version": state["version"], "agent": agent, "checks": [check]}
 
 
-class ReleaseTests(InstalledWorkflow):
+class ReleaseWorkflow(InstalledWorkflow):
     def setUp(self):
         super().setUp()
         self.candidate = {
@@ -73,6 +73,8 @@ class ReleaseTests(InstalledWorkflow):
                         candidate=self.candidate)
         return dict(version=state["version"], agent="qa", checks=checks)
 
+
+class ReleaseTests(ReleaseWorkflow):
     def test_manager_in_partial_install_and_independent_qa(self):
         consult = dict(self.task, next="consult")
         del consult["candidate"], consult["assignees"]
@@ -140,6 +142,156 @@ class ReleaseTests(InstalledWorkflow):
             result = self.cli("qa", status, "--rev", "1", data=report)
             self.assertEqual(result["next"], "reported")
             self.assertIn("R/rollback", result["decision"]["blocked"])
+
+
+class DeploymentTests(ReleaseWorkflow):
+    def setUp(self):
+        super().setUp()
+        self.saved = self.submit("save", 0, self.task)
+        self.version = self.saved["version"]
+        self.stage = dict(name="staging", previous="none", health="smoke test", stop="HTTP 500",
+                          recovery="remove first installation")
+        self.prod = dict(self.stage, name="production", previous="sha256:" + "d" * 64,
+                         recovery="restore previous image")
+        self.plan = dict(version=self.version, environments=[self.stage, self.prod])
+        self.other = dict(self.candidate, rc="2.1.0-rc.2")
+
+    def deploy(self, action, *args, **kwargs):
+        return self.cli(action, "job", *args, script="deployment", **kwargs)
+
+    def prepare(self):
+        self.submit("qa", 1, self.checks(self.saved))
+        return self.deploy("plan", data=self.plan)
+
+    def event(self, action, rev, environment="staging", reject=False, **fields):
+        payload = dict(version=self.version, environment=environment, action=action,
+                       actor="operator", evidence="pipeline 23")
+        payload.update(fields)
+        return self.deploy("record", "--rev", str(rev), data=payload, reject=reject)
+
+    def test_requires_passed_release_qa_and_fresh_evidence(self):
+        self.deploy("plan", data=self.plan, reject=True)
+        report = self.checks(self.saved)
+        report["checks"][0].update(status="not_run", cause="unknown", actual="unavailable")
+        self.submit("qa", 1, report)
+        self.deploy("plan", data=self.plan, reject=True)
+        saved = self.cli("save", "ready", "--rev", "0", data=self.task)
+        self.cli("qa", "ready", "--rev", "1", data=self.checks(saved))
+        self.file.write_text("second build")
+        self.cli("plan", "ready", script="deployment", data=self.plan, reject=True)
+
+    def test_unrelated_qa_pass_cannot_authorize_a_deployment(self):
+        issue = self.cli("save", "fix", "--rev", "0", data=self.handoff)
+        reviewed = self.cli("review", "fix", "--rev", "1", data=self.report(issue, "reviewer"))
+        done = self.cli("qa", "fix", "--rev", "2", data=self.report(reviewed, "qa"))
+        self.assertEqual(done["next"], "done")
+        self.cli("plan", "fix", script="deployment", data=dict(self.plan, version=done["version"]),
+                 reject=True)
+
+    def test_rejects_ambiguous_environment_or_unpinned_previous_version(self):
+        self.submit("qa", 1, self.checks(self.saved))
+        for environments in ([], [self.stage, self.stage], [dict(self.prod, previous="latest")],
+                             [dict(self.prod, stop=" ")], [dict(self.prod, recovery="")]):
+            with self.subTest(environments=environments):
+                self.deploy("plan", data=dict(self.plan, environments=environments), reject=True)
+        self.deploy("plan", data=dict(self.plan, version="other"), reject=True)
+        plan = self.deploy("plan", data=self.plan)
+        self.assertEqual(plan["rev"], 1)
+        self.assertEqual(plan["team"]["lead"], "devops")
+        self.assertEqual(set(plan["team"]["advisors"]), {"qa", "sre", "release-manager"})
+        self.deploy("plan", data=self.plan, reject=True)
+
+    def test_promotion_requires_per_environment_approval_and_verified_candidate(self):
+        plan = self.prepare()
+        self.assertIn("approve", plan["environments"][0]["recordable"])
+        self.assertNotIn("approve", plan["environments"][1]["recordable"])
+        self.assertTrue(plan["environments"][1]["promotion_blocker"])
+        original = self.cli("resume", "job")
+        self.event("approve", 1, "production", reject=True)
+        self.event("start", 1, candidate=self.candidate, reject=True)
+        self.event("approve", 1, evidence=" ", reject=True)
+        self.event("approve", 1, actor=" ", reject=True)
+        self.event("approve", 1, version="other", reject=True)
+        self.event("approve", 1)
+        self.event("start", 1, candidate=self.candidate, reject=True)
+        self.event("start", 2, candidate=self.other, reject=True)
+        self.event("start", 2, candidate=self.candidate)
+        self.event("approve", 3, "production", reject=True)
+        self.event("verify", 3, candidate=self.candidate, reject=True)
+        self.event("verify", 3, candidate=self.other, health="green", reject=True)
+        self.event("verify", 3, candidate=self.candidate, health="smoke test passed")
+        self.event("start", 4, "production", candidate=self.candidate, reject=True)
+        self.event("approve", 4, "production")
+        self.event("start", 5, "production", candidate=self.candidate)
+        self.event("verify", 6, "production", candidate=self.candidate, health="HTTP 200")
+        status = self.deploy("status", agent=".claude")
+        self.assertEqual([e["state"] for e in status["environments"]], ["verified", "verified"])
+        self.assertEqual(status["candidate"], self.candidate)
+        self.assertEqual(status["rev"], 7)
+        self.assertEqual([event["rev"] for event in status["history"]], list(range(2, 8)))
+        self.assertEqual(status["history"][-1]["health"], "HTTP 200")
+        listing, = self.cli("list", script="deployment")
+        self.assertEqual(listing["rc"], self.candidate["rc"])
+        self.assertEqual(listing["environments"], {"staging": "verified", "production": "verified"})
+        self.assertEqual(self.cli("resume", "job"), original)
+
+    def test_cancel_revokes_approval(self):
+        self.prepare()
+        self.event("approve", 1)
+        self.event("cancel", 2, evidence="release withdrawn")
+        self.event("start", 3, candidate=self.candidate, reject=True)
+        self.event("approve", 3, "production", reject=True)
+
+    def test_stale_release_blocks_promotion_but_keeps_rollback_available(self):
+        self.prepare()
+        self.event("approve", 1)
+        self.event("start", 2, candidate=self.candidate)
+        self.file.write_text("changed during deployment")
+        status = self.deploy("status")
+        self.assertTrue(status["stale"])
+        self.assertEqual(status["environments"][0]["recordable"], ["fail"])
+        self.event("verify", 3, candidate=self.candidate, health="green", reject=True)
+        self.event("fail", 3, evidence="HTTP 500")
+        self.event("approve", 4, "production", reject=True)
+        self.event("rollback", 4, target="none", reject=True)
+        self.event("approve_rollback", 4)
+        self.event("rollback", 5, target=self.prod["previous"], reject=True)
+        self.event("rollback", 5, target="none")
+        self.event("rollback_failed", 6, evidence="cleanup failed")
+        self.event("approve_rollback", 7)
+        self.event("rollback", 8, target="none")
+        self.event("restored", 9, target=self.prod["previous"], health="green", reject=True)
+        self.event("restored", 9, target="none", health=" ", reject=True)
+        result = self.event("restored", 9, target="none", health="installation removed")
+        self.assertEqual(result["environments"][0]["state"], "rolled_back")
+        self.assertEqual(result["environments"][1]["state"], "pending")
+        self.assertIn("rollback_failed", [event["action"] for event in result["history"]])
+        self.assertEqual(result["history"], self.deploy("status")["history"])
+
+    def test_failure_after_verification_prevents_promotion(self):
+        self.prepare()
+        self.event("approve", 1)
+        self.event("start", 2, candidate=self.candidate)
+        self.event("verify", 3, candidate=self.candidate, health="smoke test passed")
+        self.event("fail", 4, evidence="error rate above threshold")
+        self.event("approve", 5, "production", reject=True)
+        self.assertEqual(self.deploy("status")["environments"][0]["state"], "failed")
+
+    def test_late_failure_blocks_an_approved_target_and_preserves_rollback_history(self):
+        self.prepare()
+        self.event("approve", 1)
+        self.event("start", 2, candidate=self.candidate)
+        self.event("verify", 3, candidate=self.candidate, health="smoke test passed")
+        self.event("approve", 4, "production")
+        self.event("fail", 5, evidence="staging smoke regressed")
+        self.event("start", 6, "production", candidate=self.candidate, reject=True)
+        self.assertEqual(self.deploy("status")["environments"][1]["recordable"], ["cancel"])
+        self.event("cancel", 6, "production")
+        self.event("approve_rollback", 7)
+        self.event("rollback", 8, target="none")
+        done = self.event("restored", 9, target="none", health="previous routes restored")
+        self.assertEqual([e["rev"] for e in done["history"]], list(range(2, 11)))
+        self.assertEqual([e["state"] for e in done["environments"]], ["rolled_back", "cancelled"])
 
 
 class ActivityTests(InstalledWorkflow):

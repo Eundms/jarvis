@@ -21,6 +21,11 @@ def has_text(value):
     return isinstance(value, str) and bool(value.strip())
 
 
+def failure_key(version, check):
+    return [version, check["id"], check["cause"], check["expected"].strip(),
+            check["actual"].strip(), check["evidence"].strip()]
+
+
 def route(task, report):
     mode = task.get("mode")
     attempt = task.get("attempt")
@@ -78,6 +83,8 @@ def route(task, report):
             raise ValueError(f"{key} 실패 원인 분류를 확인하세요.")
         if mode == "verify" or cause == "unknown":
             blocked[key] = cause
+        elif failure_key(task["version"], check) in task.get("failure_history", []):
+            blocked[key] = "repeated_failure"
         elif attempt >= MAX_ATTEMPTS:
             blocked[key] = "retry_limit"
         else:

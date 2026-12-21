@@ -8,7 +8,7 @@ import subprocess
 
 from activities import baselines, scenarios
 from project import database, digest, git, local_file
-from route_qa import has_text, read_object, route
+from route_qa import failure_key, has_text, read_object, route
 from standards import bind, checks as reference_checks
 from team import assign
 
@@ -28,6 +28,27 @@ def version(paths):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+# Only record() may advance a change from review to QA or finish a job.
+START = {"planner", "architect", "developer", "reproduce", "review", "qa",
+         "consult", "design", "baseline", "diagnose", "document"}
+SAVE_NEXT = {
+    "consult": START,
+    "planner": {"planner", "architect", "developer", "design", "qa"},
+    "architect": {"architect", "design", "baseline", "developer", "qa"},
+    "baseline": {"baseline", "developer", "review"},
+    "design": {"design", "architect", "developer", "review", "document"},
+    "developer": {"developer", "reproduce", "document", "review"},
+    "document": {"document", "review"},
+    "diagnose": {"consult", "diagnose", "qa"},
+    "reproduce": START,
+    "review": {"review", "developer", "document", "design"},
+    "qa": {"review", "developer", "document", "design", "qa"},
+    "reassign": START,
+    "blocked": START,
+    "stopped": START,
+}
+
+
 def checkpoint(data, previous):
     for field in ("flow", "goal", "handoff", "next"):
         if not has_text(data.get(field)):
@@ -40,9 +61,12 @@ def checkpoint(data, previous):
     if previous and (previous["flow"], previous["mode"]) != (data["flow"], data["mode"]):
         raise ValueError("작업의 플로우나 수정 권한을 바꿀 수 없습니다.")
     stage = data["next"]
-    if stage not in ("planner", "architect", "developer", "reproduce", "diagnose", "consult",
-                     "baseline", "design", "document", "review", "qa", "blocked", "stopped"):
-        raise ValueError("알 수 없는 다음 단계입니다.")
+    allowed = SAVE_NEXT[previous["next"]] if previous else START
+    # Planning is itself a reviewable artifact in the standards flow.
+    if data["flow"] == "standards" and previous and previous["next"] == "planner":
+        allowed = allowed | {"review"}
+    if stage not in allowed | {"blocked", "stopped"}:
+        raise ValueError(f"허용되지 않은 단계 전환입니다: {stage}")
     if data["flow"] == "sre" and stage not in ("diagnose", "consult", "qa", "blocked", "stopped"):
         raise ValueError("운영 진단 단계만 사용할 수 있습니다.")
     if data["flow"] == "docs" and stage not in ("consult", "document", "review", "qa", "blocked", "stopped"):
@@ -116,6 +140,7 @@ def checkpoint(data, previous):
             "paths": paths, "next": stage, "required": required, "developers": developers,
             **assignment, **references, "analysts": analysts,
             "handoff": data["handoff"], "version": current, "baselines": baseline,
+            "failure_history": previous.get("failure_history", []) if previous else [],
             "attempt": previous["attempt"] if previous else 1}
 
 
@@ -132,6 +157,10 @@ def record(db, job, state, stage, report):
             continue
         if not all(has_text(check.get(k)) for k in ("lesson", "regression")):
             raise ValueError("실패 항목에 원인·예방 요약(lesson)과 회귀 확인 방법(regression)이 필요합니다.")
+        history = state.setdefault("failure_history", [])
+        key = failure_key(state["version"], check)
+        if key not in history:
+            history.append(key)
         db.execute("INSERT INTO failures VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                    (job, stage, state["attempt"], json.dumps(state["paths"]), check["id"],
                     check["cause"], check["lesson"], check["regression"]))

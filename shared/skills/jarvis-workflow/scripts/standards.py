@@ -81,6 +81,26 @@ def used_by(records):
     return reverse
 
 
+def matching(records, paths, status="approved"):
+    return {key for key, entry in records.items() if entry["status"] == status
+            and any(Path(p).is_relative_to(scope) for p in paths for scope in entry.get("scope", []))}
+
+
+def preview(paths):
+    """Inspect the same rules as a single-task handoff without saving a job."""
+    records = read_index()
+    if not records:
+        raise ValueError(f"등록된 기준이 없습니다. {INDEX}를 확인하세요.")
+    result = {}
+    for path in paths:
+        local_file(path)
+        direct = matching(records, [path])
+        result[path] = {"direct": sorted(direct),
+                        "standards": {key: records[key]["path"] for key in resolve(records, direct)},
+                        "drafts": sorted(matching(records, [path], "draft"))}
+    return result
+
+
 def bind(data, old, assignment, paths):
     """Attach matched rules and retain bindings and document hashes on every handoff."""
     if data["flow"] == "standards":
@@ -110,8 +130,7 @@ def bind(data, old, assignment, paths):
     if not records and not previous and not incoming:
         return {}
     bindings = {k: resolve(records, ids) for k, ids in {**previous, **incoming}.items()}
-    matches = {key for key, entry in records.items() if entry["status"] == "approved"
-               and any(Path(p).is_relative_to(scope) for p in paths for scope in entry.get("scope", []))}
+    matches = matching(records, paths)
     missing = matches.difference(*bindings.values())
     if missing:
         if not tasks and data["next"] in ("planner", "architect", "reproduce", "blocked", "stopped"):
@@ -139,3 +158,14 @@ def checks(bindings):
     if not isinstance(bindings, dict) or not all(strings(ids) for ids in bindings.values()):
         raise ValueError("기준 ID 목록을 확인하세요.")
     return {f"{task}/ref/{key}": task for task, keys in bindings.items() for key in keys}
+
+
+if __name__ == "__main__":
+    from argparse import ArgumentParser
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("paths", nargs="+", help="기준을 조회할 프로젝트 상대 경로")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(preview(args.paths), ensure_ascii=False, indent=2))
+    except (ValueError, OSError) as error:
+        parser.error(str(error))

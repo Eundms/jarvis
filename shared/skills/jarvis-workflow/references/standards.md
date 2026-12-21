@@ -30,6 +30,8 @@
 
 ## 구현과 검증
 
+프로젝트 루트에서 `python3 -B .agents/skills/jarvis-workflow/scripts/standards.py src/search/page.tsx`로 작업을 저장하기 전에 적용 범위를 확인할 수 있다. Claude Code에서는 `.claude/skills`를 사용한다. `direct`는 직접 연결 ID, `standards`는 참조를 따라 확장한 확정 문서, `drafts`는 자동 적용에서 제외한 초안이다. 경로별 결과가 비어 있으면 기존 문서와 실제 연결 경로를 확인한다.
+
 1. [맥락 확인](../../jarvis-context/SKILL.md)에서 `standards`, `product-specs`, `design-system`, `components`를 보고 관련 원문과 결정 근거를 읽는다. 목록이 없어도 기존 명세와 토큰을 직접 대조하고 근거 파일과 ID를 `paths`, `required`에 넣는다. `standards_error`가 있으면 먼저 원인을 확인한다. 코드의 기존 동작과 기획 의도가 충돌하면 임의로 하나를 덮어쓰지 않는다.
 2. 구현 전에 [인계](../../jarvis-memory/SKILL.md)에 실제 대상 경로와 관련 ID를 `"bindings":{"F1":["SCR-SEARCH"]}`처럼 연결한다. 단일 작업에서는 경로로 찾은 기준이 자동 추가된다. 여러 담당자가 있거나 새 경로라면 업무별 연결을 직접 지정한다. 설계와 프론트 구현이 같은 기준을 따르면 두 ID에 모두 연결한다.
 3. 저장 결과의 `standards`에 있는 문서 원문과 연결된 규칙을 담당자·독립 리뷰어·QA 모두 읽는다. 행동·표시 규칙, 인수 조건 ID와 검증 입력을 작업에 전달한다. 화면은 기획한 성공·실패·복구와 디자인 토큰·공용 컴포넌트 사용을 모두 확인한다.

@@ -233,6 +233,42 @@ class StandardsTests(InstalledWorkflow):
     def publish(self):
         self.index.write_text(json.dumps(self.records))
 
+    def test_local_references_survive_git_exclusion_and_invalidate_summaries(self):
+        (self.root / ".git/info/exclude").write_text("/docs/\n/specs/\n")
+        ctx = self.cli(script="context")
+        source = self.records["SCR"]["path"]
+        self.assertIn(source, ctx["sources"]["product-specs"])
+        self.assertIn(self.records["DS"]["path"], ctx["sources"]["design-system"])
+        (self.root / source).write_text("updated")
+        changed = self.cli(script="context")
+        self.assertIn(source, changed["changed"])
+        self.assertNotEqual(ctx["versions"]["product-specs"], changed["versions"]["product-specs"])
+
+    def test_refs_preview_matches_handoff_without_creating_jobs(self):
+        self.records["ALT"] = dict(self.records["SCR"], status="draft")
+        self.publish()
+        paths = ["worker.js", "worker.jsx"]
+        args = [Path(__file__).resolve().parents[1] / "jarvis", "refs", self.root, *paths]
+        preview = json.loads(subprocess.check_output(args, cwd=self.root))
+        self.assertEqual(preview, self.cli(*paths, script="standards", agent=".claude"))
+        self.assertFalse((self.root / ".git/jarvis/state.sqlite3").exists())
+        self.assertEqual(preview["worker.js"]["direct"], ["SCR"])
+        self.assertEqual(preview["worker.js"]["drafts"], ["ALT"])
+        self.assertFalse(preview["worker.jsx"]["standards"])
+        result = self.submit("save", 0, self.handoff)
+        self.assertEqual(sorted(preview["worker.js"]["standards"]), result["bindings"]["FE"])
+        self.cli("../outside", script="standards", reject=True)
+        self.index.unlink()
+        self.cli("worker.js", script="standards", reject=True)
+
+    def test_planning_document_can_enter_review_without_product_changes(self):
+        task = dict(self.handoff, flow="standards", work={"P": "product-plan"},
+                    assignees={"P": "planner"}, required={}, next="consult")
+        self.submit("save", 0, task)
+        self.submit("save", 1, dict(task, next="planner"))
+        self.submit("save", 2, dict(task, next="qa"), reject=True)
+        self.submit("save", 2, dict(task, next="review"))
+
     def report_with_references(self, state, agent):
         report = self.report(state, agent)
         for key in state["bindings"]["FE"]:
@@ -591,3 +627,30 @@ class WorkflowStateTests(InstalledWorkflow):
         self.assertEqual(refreshed["summaries"], {"components": "components"})
         palette.unlink()
         self.assertEqual(self.cli(script="context")["removed"], [palette.name])
+
+    def test_repeated_failure_survives_restart_and_blocks(self):
+        state = self.submit("save", 0, self.handoff)
+        report = self.report(state, "reviewer", fail=True)
+        self.submit("review", 1, report)
+        self.submit("save", 2, self.handoff, agent=".claude")
+        repeated = self.submit("review", 3, report, agent=".claude")
+        self.assertEqual(repeated["next"], "blocked")
+        self.assertEqual(repeated["decision"]["blocked"], {"A": "repeated_failure"})
+        self.assertEqual(repeated["attempt"], 2)
+        self.submit("save", 4, self.handoff)
+        report["checks"][0]["evidence"] = "worker.js:9"
+        self.assertEqual(self.submit("review", 5, report)["next"], "reassign")
+
+    def test_stage_order_and_management_commands(self):
+        self.submit("save", 0, dict(self.handoff, next="planner"))
+        self.submit("save", 1, self.handoff, reject=True)
+        self.submit("save", 1, dict(self.handoff, next="architect"))
+        self.submit("save", 2, dict(self.handoff, next="developer"))
+        self.submit("save", 3, self.handoff)
+        cli = Path(__file__).resolve().parents[1] / "jarvis"
+        jobs = json.loads(subprocess.check_output([cli, "status", self.root]))
+        self.assertEqual(jobs[0]["job"], "job")
+        self.file.write_text("changed")
+        state = json.loads(subprocess.check_output([cli, "resume", "job", self.root]))
+        self.assertTrue(state["stale"])
+        self.assertEqual(state["rev"], 4)

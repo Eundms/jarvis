@@ -1,0 +1,19 @@
+{
+  "jarvis-context/SKILL.md": "73cbdc1a4108f961df722f992e26081854c96a09cf12b2743b2f3f0473e6474b",
+  "jarvis-feature-workflow/SKILL.md": "13992807a267a01527e73e4caf785940034b093ca3248d1e1f504337b46bf9fe",
+  "jarvis-infra-workflow/SKILL.md": "550def3761cbaefbdfadde1b399a46bd229da8399a629b9aa1feeb12b776c4cf",
+  "jarvis-issue-workflow/SKILL.md": "4bfc9f582cb1b1384f529d5f7296ebb528207a1baae17b550e7a12f40bfee0ba",
+  "jarvis-issue-workflow/references/jira.md": "75c421636031a1d9de49b76c43bf9b4c96216c5b5879763f37d27b3ee8b0da87",
+  "jarvis-memory/SKILL.md": "569babcfa54de6b0e4faf04c0d7bf1fd9a456b50ba9ca3942f8831f7d872ac46",
+  "jarvis-report/SKILL.md": "e1042c4bec6ccf9cca1b4f9aca67fdff5bfb3534536e3ea05a06443e3210b9af",
+  "jarvis-review/SKILL.md": "15d916f9623662da28ae19b6137ad20ba34d1b405e8b90ee38fd19d6f5a40d66",
+  "jarvis-ticket/SKILL.md": "44db7dae35c868d2ab2a9db6a43ecbf15e3a544e55bd8c7f925caaf5afc897e7",
+  "jarvis-verify/SKILL.md": "65526a1018037ba2bf3716e8e6d5b3da265ce134f1ce23ddfa554930f6cfe970",
+  "jarvis-workflow/SKILL.md": "68b71ce295522bfb4cfcc7bf981f8f4d1778a0ea6ab089dd99229f2d2906be8a",
+  "jarvis-workflow/references/developer.md": "bd037f2aef4ea60937672ef3b1f5fae8af4a6490c60444ea74b615aa9750f09a",
+  "jarvis-workflow/references/dispatch.md": "6da4bf3f2becb833a9962fe95967b919eaddfe79dc670d7f3e785c1bbbaf046d",
+  "jarvis-workflow/references/planner.md": "dc302fc324739fe6f0cc8569f92c647063a6b2316edc742b0b8daeb2c472fcfc",
+  "jarvis-workflow/scripts/context.py": "6489ec31cd660d38546fb104d69ef7199b84af536340c45822f0b96fdd103d8a",
+  "jarvis-workflow/scripts/memory.py": "650f45f9c7e4810bf089910ca359457c056be68614c64a6041f1baf8095e99ca",
+  "jarvis-workflow/scripts/route_qa.py": "82f3570b7bbcbd33399b4d464a53000a2198ff2c57d68d291b450b2f4661ca9c"
+}

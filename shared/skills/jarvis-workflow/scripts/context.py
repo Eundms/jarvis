@@ -80,7 +80,15 @@ def scan(db, notes):
     current = {}
     groups = {}
     scripts = {}
-    for path in sorted(set(candidates())):
+    paths = set(candidates())
+    try:
+        records = read_index()
+        reference_info = {"standards": records, "used_by": used_by(records)}
+        # Project references may be intentionally local and excluded from Git.
+        paths.update(Path(record["path"]) for record in records.values())
+    except (ValueError, OSError) as error:
+        reference_info = {"standards_error": str(error)}
+    for path in sorted(paths):
         name = path.name.lower()
         if (EXCLUDED.intersection(path.parts) or name.startswith(".env") or "secret" in name
                 or path.suffix.lower() in {".pem", ".p12", ".key", ".jks", ".der", ".pfx"}):
@@ -116,11 +124,6 @@ def scan(db, notes):
                    (topic, versions[topic], entry["summary"]))
     summaries = {topic: text for topic, key, text in db.execute("SELECT * FROM notes")
                  if versions.get(topic) == key}
-    try:
-        records = read_index()
-        reference_info = {"standards": records, "used_by": used_by(records)}
-    except (ValueError, OSError) as error:
-        reference_info = {"standards_error": str(error)}
     return {**reference_info, "sources": groups, "versions": versions, "summaries": summaries,
             "package_scripts": scripts, "changed": sorted(changed),
             "removed": sorted(removed)}

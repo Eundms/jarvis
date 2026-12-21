@@ -5,6 +5,8 @@ description: Jarvis 작업을 시작하거나 재개할 때 저장소의 구조,
 
 # 프로젝트 맥락 수집
 
+화면·기능 작업은 [프로젝트 기준](../jarvis-workflow/references/standards.md)부터 찾는다. `standards`의 연결된 원문과 `sources`의 `product-specs`, `design-system`, `components`를 대조한다. 캐시된 요약만으로 인수 기준을 정하지 않는다.
+
 프로젝트 루트에서 [context.py](../jarvis-workflow/scripts/context.py)를 `python3 -B`로 실행한다. 스크립트는 소스 경로와 해시, 패키지 스크립트 이름을 수집한다. 대상 작업의 실제 진입점과 사용처도 검색해 목록에 없는 파일을 보완한다.
 
 1. 요청에 관련된 주제만 고른다. `sources`에서 근거 파일을 찾고, `summaries`에 현재 버전의 요약이 있으면 재사용한다. `changed`와 `removed`를 확인한다. 다른 주제의 사실에 의존하는 부분은 그 근거도 재확인한다.

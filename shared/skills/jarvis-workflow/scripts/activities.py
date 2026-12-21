@@ -21,6 +21,8 @@ PROFILES = {
                     ("behavior", "debt"), "tech-lead"),
     "security": Profile(("code-analysis", "harden"), ("protection", "regression"), "security"),
     "design": Profile(("ui-design",), ("states", "system")),
+    "planning": Profile(("product-spec",), ("intent", "acceptance")),
+    "system": Profile(("design-system",), ("tokens", "components")),
     "documentation": Profile(("readme",)),
 }
 MAINTENANCE = {"refactor", "performance", "debt", "security"}
@@ -32,7 +34,8 @@ CAPABILITIES = {
     "dba": DEVELOPMENT,
     "devops": {"fix"} | MAINTENANCE,
     "cloud": {"fix"} | MAINTENANCE,
-    "designer": {"design"},
+    "designer": {"design", "system"},
+    "planner": {"planning"},
     "documentation": {"documentation"},
 }
 
@@ -41,14 +44,15 @@ def steps(activity):
     return ["jarvis-" + step for step in (*PROFILES[activity].steps, "verify")]
 
 
-def select(data, old, owners, advisors):
+def select(data, old, work, owners, advisors):
     requested = data.get("activities", {})
     if not isinstance(requested, dict) or requested.keys() - owners.keys():
         raise ValueError("activities에는 등록된 작업 ID만 사용하세요.")
     flow = data["flow"]
     activities = dict(old.get("activities", {}))
     for task, role in owners.items():
-        default = {"designer": "design", "documentation": "documentation"}.get(role)
+        default = {"design": "design", "readme": "documentation",
+                   "product-plan": "planning", "design-system": "system"}.get(work[task])
         if role in ("frontend", "backend", "dba"):
             default = {"feature": "feature", "issue": "fix"}.get(flow)
         activity = requested.get(task, activities.get(task, default))
@@ -56,6 +60,8 @@ def select(data, old, owners, advisors):
             continue
         if not isinstance(activity, str) or activity not in CAPABILITIES.get(role, set()):
             raise ValueError(f"{task}의 {role} 담당자가 수행할 수 없는 업무 유형입니다.")
+        if role in ("designer", "planner") and activity != default:
+            raise ValueError("화면 설계와 프로젝트 기준 편집은 별도 작업입니다.")
         if task in activities and activity != activities[task]:
             raise ValueError("이전 업무 유형을 유지하고 다른 목표는 새 작업 ID로 추가하세요.")
         if flow == "maintenance" and activity not in MAINTENANCE | {"documentation"}:

@@ -20,6 +20,8 @@ python3 -B "$M" recall public/push-notifications.js harness
 
 ## 단계 인계
 
+화면·기능을 변경할 때 [기획·디자인 기준](../jarvis-workflow/references/standards.md#구현과-검증)을 `bindings`로 연결한다. 적용한 원문과 해시는 `standards`에 저장되고 검증 대상과 필수 조건에 포함된다.
+
 작업 시작 및 단계가 바뀔 때 다음 형식의 인계를 임시 파일에 작성한다. `paths`는 프로젝트 상대 **파일** 목록이다. 대상 파일, 관련 계약·테스트, 새 파일과 삭제 파일까지 포함한다. `handoff`에는 완료한 일, 담당 역할, 근거 경로와 다음 행동을 기록한다. 원문 요청·로그나 비밀값은 저장하지 않는다.
 
 ```json

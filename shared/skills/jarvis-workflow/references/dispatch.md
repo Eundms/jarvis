@@ -13,6 +13,7 @@
 
 | 작업 영역 | 담당과 지침 | 추가 자문이 필요한 근거 |
 |---|---|---|
+| `product-plan` 화면·기능 기준, `design-system` 디자인 시스템 | [기획](planner.md), [디자이너](designer.md) | [기준 목록과 영향 범위](standards.md) |
 | `ui` 화면 구현, `web` 브라우저 로직 | [frontend](frontend.md), ui에는 디자이너 동참 | `browser` 클라이언트 증상 |
 | `design` UX 흐름·화면 시안·디자인 명세 | [designer](designer.md) | `user-flow` 화면 흐름 |
 | 모듈 간 책임 조정·기술 부채 | [tech-lead](tech-lead.md) | `cross-module` 여러 모듈의 책임 변경 |
@@ -26,7 +27,7 @@
 
 예를 들어 `"work":{"W1":"ui","W2":"query","W3":"migration"},"signals":["access"]`이면 프론트·백엔드·DBA가 각각 맡고 UX·보안이 자문한다. W2 쿼리도 W3의 DBA가 함께 검토한다. 자문은 `next: consult`로 저장하고 근거·위험·검증 조건만 받는다. 새 근거가 생기면 기존 작업을 유지하고 영역을 추가한다. `developer`는 구현 단계명이다. 이 단계의 각 담당자에게 [공통 개발 지침](developer.md)과 담당 직군 지침을 함께 준다. 변경은 해당 작업의 지정 로컬 경로에 한정한다. 자문, 운영 진단, 검증 전용에서는 모든 직군이 제품과 운영 환경을 변경할 수 없다.
 
-직군별로 [업무 유형과 검증 조건](activities.md)을 확인한다. `activities`와 `work`는 같은 ID를 사용한다. 조율자는 유형별 공통 스킬과 원래 플로우의 지침을 함께 전달한다.
+직군별로 [업무 유형과 검증 조건](activities.md)을 확인한다. `activities`와 `work`는 같은 ID를 사용한다. 조율자는 유형별 공통 스킬과 원래 플로우의 지침을 함께 전달한다. 화면·기능 작업은 [적용할 기준](standards.md#구현과-검증)을 연결하고 담당자·리뷰어·QA에 같은 문서 경로, 버전과 조건 ID를 넘긴다.
 
 ## 디자인 작업
 

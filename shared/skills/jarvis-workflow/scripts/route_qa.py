@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from activities import check_result, scenarios
+from standards import checks as reference_checks
 from team import validate_assignees, validate_owners
 
 
@@ -34,6 +35,8 @@ def route(task, report):
         raise ValueError("required에 필수 시나리오와 담당 작업 ID를 지정하세요.")
 
     gates = scenarios(task.get("activities", {}))
+    references = reference_checks(task.get("bindings", {}))
+    gates.update(references)
     if any(required.get(key) != owner for key, owner in gates.items()):
         raise ValueError("업무별 필수 검증 조건이 누락됐습니다.")
     owners = task.get("owners", {})
@@ -63,6 +66,10 @@ def route(task, report):
         if not has_text(check.get("expected")) or not has_text(check.get("actual")):
             raise ValueError(f"{key} 기대값과 관찰값이 필요합니다.")
         if status == "pass":
+            if key in references:
+                ref = key.rsplit("/", 1)[1]
+                if ref not in check["evidence"] or not check["evidence"].replace(ref, "").strip():
+                    raise ValueError(f"{key}의 근거에 기준 ID와 실제 확인 결과를 포함하세요.")
             if task.get("next") != "review":
                 check_result(task, check)
             continue

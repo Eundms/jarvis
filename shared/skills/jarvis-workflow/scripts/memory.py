@@ -9,6 +9,7 @@ import subprocess
 from activities import baselines, scenarios
 from project import database, digest, git, local_file
 from route_qa import has_text, read_object, route
+from standards import bind, checks as reference_checks
 from team import assign
 
 
@@ -48,6 +49,11 @@ def checkpoint(data, previous):
         raise ValueError("문서화 단계만 사용할 수 있습니다.")
     if data["flow"] == "design" and stage not in ("consult", "design", "review", "qa", "blocked", "stopped"):
         raise ValueError("디자인 전용 플로우에서 제품 구현을 시작할 수 없습니다.")
+    if data["flow"] == "standards":
+        if stage not in ("consult", "planner", "design", "review", "qa", "blocked", "stopped"):
+            raise ValueError("프로젝트 기준 작업에서는 제품 코드를 변경하지 않습니다.")
+        if stage == "planner" and data["mode"] == "verify":
+            raise ValueError("기준 검토는 consult 단계에서 읽기 전용으로 진행하세요.")
     if stage == "diagnose" and data["flow"] != "sre":
         raise ValueError("diagnose 단계는 sre 플로우에서 사용합니다.")
     if data["mode"] == "change" and stage == "qa":
@@ -60,9 +66,15 @@ def checkpoint(data, previous):
         raise ValueError("required에 인수 조건 ID와 담당 작업 ID가 필요합니다.")
     assignment = assign(data, previous, required)
     activities = assignment.get("activities", {})
-    if stage == "design" and "design" not in activities.values():
+    if data["flow"] == "standards" and stage == "planner" and "planning" not in activities.values():
+        raise ValueError("기획자에게 배정한 product-plan 작업이 필요합니다.")
+    if stage == "design" and not {"design", "system"}.intersection(activities.values()):
         raise ValueError("디자이너에게 배정한 design 작업이 필요합니다.")
+    evidence_paths = set(paths)
+    references = bind(data, previous or {}, assignment, evidence_paths)
+    paths = paths + sorted(evidence_paths.difference(paths))
     gates = scenarios(activities)
+    gates.update(reference_checks(references.get("bindings", {})))
     if any(required.get(key, owner) != owner for key, owner in gates.items()):
         raise ValueError("업무별 자동 검증 조건의 담당 작업을 변경할 수 없습니다.")
     required = {**required, **gates}
@@ -102,7 +114,7 @@ def checkpoint(data, previous):
     baseline = baselines(data, previous or {}, activities, current)
     return {"flow": data["flow"], "goal": data["goal"], "mode": data["mode"],
             "paths": paths, "next": stage, "required": required, "developers": developers,
-            **assignment, "analysts": analysts,
+            **assignment, **references, "analysts": analysts,
             "handoff": data["handoff"], "version": current, "baselines": baseline,
             "attempt": previous["attempt"] if previous else 1}
 
@@ -128,8 +140,8 @@ def record(db, job, state, stage, report):
                          for check in report["checks"] if check["status"] != "pass"]
     if state["flow"] == "sre":
         state["diagnosis"] = state["handoff"]
-    if stage == "qa" and (state["flow"] == "sre" or "readme" in state.get("work", {}).values()
-                          or scenarios(state.get("activities", {}))):
+    if stage == "qa" and (state["flow"] == "sre" or state.get("bindings")
+                          or "readme" in state.get("work", {}).values() or scenarios(state.get("activities", {}))):
         state["verified"] = {check["id"]: check["evidence"] for check in report["checks"]
                              if check["status"] == "pass"}
         measurements = {}

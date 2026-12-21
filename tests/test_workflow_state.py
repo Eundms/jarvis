@@ -210,6 +210,126 @@ class DesignerTests(InstalledWorkflow):
         self.assertFalse((self.root / ".agents/skills/jarvis-feature-workflow").exists())
 
 
+class StandardsTests(InstalledWorkflow):
+    flow = "standards"
+
+    def setUp(self):
+        super().setUp()
+        self.index = self.root / "docs/jarvis/standards.json"
+        self.index.parent.mkdir(parents=True)
+        self.records = {}
+        for key, kind, path in (("SCR", "screen", "docs/product/screens/search.md"),
+                                ("FEAT", "feature", "specs/search/spec.md"),
+                                ("DS", "system", "docs/design-system/button.md")):
+            source = self.root / path
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text(key + " original")
+            self.records[key] = dict(kind=kind, path=path, status="approved", basis="existing spec")
+        self.records["SCR"].update(scope=["worker.js"], uses=["FEAT"])
+        self.records["FEAT"].update(uses=["DS"])
+        self.publish()
+        self.handoff.update(work={"FE": "ui"}, next="developer")
+
+    def publish(self):
+        self.index.write_text(json.dumps(self.records))
+
+    def report_with_references(self, state, agent):
+        report = self.report(state, agent)
+        for key in state["bindings"]["FE"]:
+            report["checks"].append(dict(id=f"FE/ref/{key}", status="pass", expected="same",
+                                         actual="same", evidence=f"{key} button test"))
+        return report
+
+    def test_scope_resolves_transitive_rules_and_checks_both_review_and_qa(self):
+        ctx = self.cli(script="context")
+        self.assertEqual(set(ctx["used_by"]["DS"]), {"FEAT", "SCR"})
+        self.assertIn("specs/search/spec.md", ctx["sources"]["product-specs"])
+        state = self.submit("save", 0, self.handoff)
+        self.assertEqual(state["bindings"], {"FE": ["DS", "FEAT", "SCR"]})
+        self.assertIn("docs/design-system/button.md", state["paths"])
+        review = self.submit("save", 1, dict(self.handoff, next="review"))
+        self.submit("review", 2, self.report(review, "r"), reject=True)
+        report = self.report_with_references(review, "r")
+        self.submit("review", 2, report)
+        report["agent"] = "q"
+        report["checks"][1]["evidence"] = "generic pass"
+        self.submit("qa", 3, report, reject=True)
+        done = self.submit("qa", 3, self.report_with_references(review, "q"), agent=".claude")
+        self.assertEqual(done["next"], "done")
+        self.assertIn("FE/ref/DS", done["verified"])
+
+    def test_cannot_silently_change_or_drop_an_agreed_reference(self):
+        saved = self.submit("save", 0, dict(self.handoff, next="review"))
+        source = self.root / self.records["FEAT"]["path"]
+        source.write_text("changed expectations")
+        self.assertTrue(self.cli("resume", "job")["stale"])
+        self.submit("review", 1, self.report_with_references(saved, "r"), reject=True)
+        self.submit("save", 1, self.handoff, reject=True)
+        source.write_text("FEAT original")
+        self.records["SCR"]["scope"] = []
+        self.publish()
+        self.submit("save", 1, dict(self.handoff, bindings={"FE": []}), reject=True)
+
+    def test_multi_task_binding_and_draft_handling(self):
+        task = dict(self.handoff, work={"FE": "web", "BE": "api"})
+        self.submit("save", 0, task, reject=True)
+        task["bindings"] = {"FE": ["SCR"], "BE": ["FEAT"]}
+        saved = self.submit("save", 0, task)
+        self.assertNotIn("BE/ref/SCR", saved["required"])
+        self.assertEqual(saved["required"]["BE/ref/FEAT"], "BE")
+        self.records["SCR"]["status"] = "draft"
+        self.publish()
+        self.cli("save", "draft", "--rev", "0", data=task, reject=True)
+        new = self.cli("save", "unrelated", "--rev", "0", data=self.handoff)
+        self.assertEqual(new["standards"], {})
+
+    def test_invalid_references_cannot_enter_review(self):
+        for update in (dict(status="draft"), dict(path="../outside.md"), dict(uses=["missing"]),
+                       dict(basis=""), dict(path="missing.md")):
+            original = self.records["DS"].copy()
+            self.records["DS"].update(update)
+            self.publish()
+            self.assertIn("standards_error", self.cli(script="context"))
+            self.submit("save", 0, self.handoff, reject=True)
+            self.records["DS"] = original
+
+    def test_separate_authors_and_designer_only_rework(self):
+        task = dict(self.handoff, flow="standards", work={"P": "product-plan", "D": "design-system"},
+                    assignees={"P": "planner-1", "D": "designer-1"}, required={}, next="review")
+        self.submit("save", 0, dict(task, next="developer"), reject=True)
+        saved = self.submit("save", 0, task)
+        self.assertEqual(saved["owners"], {"P": "planner", "D": "designer"})
+        self.assertEqual(set(saved["required"]), {"P/intent", "P/acceptance", "D/tokens", "D/components"})
+        report = self.report(saved, "r")
+        report["checks"] = [dict(report["checks"][0], id=key) for key in saved["required"]]
+        self.submit("review", 1, report)
+        check = next(c for c in report["checks"] if c["id"] == "D/tokens")
+        check.update(status="fail", cause="design", actual="missing token",
+                     lesson="check token name", regression="compare CSS")
+        result = self.submit("qa", 2, dict(report, agent="q"))
+        self.assertEqual(result["decision"]["assignments"], [
+            {"task": "D", "role": "designer", "agent": "designer-1", "ids": ["D/tokens"]}])
+
+    def test_audit_does_not_require_creating_an_index(self):
+        self.index.unlink()
+        task = dict(self.handoff, flow="standards", work={"P": "product-plan"}, mode="verify",
+                    required={}, next="consult", developers=[], paths=["specs/search/spec.md"])
+        self.submit("save", 0, dict(task, next="planner"), reject=True)
+        state = self.submit("save", 0, dict(task, next="qa"))
+        self.assertEqual(state["owners"], {"P": "planner"})
+        self.assertFalse(self.index.exists())
+
+    def test_scope_matches_path_components_and_excludes_retired_records(self):
+        self.records["SCR"]["scope"] = ["src/search"]
+        self.records["OLD"] = dict(self.records["SCR"], status="retired")
+        self.publish()
+        nearby = dict(self.handoff, paths=["src/search-extra/view.ts"])
+        self.assertFalse(self.submit("save", 0, nearby)["bindings"])
+        current = dict(self.handoff, paths=["src/search/view.ts"])
+        saved = self.submit("save", 1, current)
+        self.assertEqual(saved["bindings"]["FE"], ["DS", "FEAT", "SCR"])
+
+
 class WorkflowStateTests(InstalledWorkflow):
     def test_review_reassignment_resume_and_recall(self):
         saved = self.submit("save", 0, self.handoff)

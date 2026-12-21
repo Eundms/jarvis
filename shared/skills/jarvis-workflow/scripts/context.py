@@ -9,6 +9,7 @@ import subprocess
 
 from project import database, digest, git
 from route_qa import has_text, read_object
+from standards import read_index, used_by
 
 
 EXCLUDED = {".git", ".agents", ".claude", ".jarvis", ".secrets", ".venv", ".next",
@@ -35,12 +36,15 @@ def candidates():
 def categories(path):
     name = path.name.lower()
     dirs = {part.lower() for part in path.parts[:-1]}
+    if (name in {"spec.md", "requirements.md", "prd.md", "product.md"} or
+            (dirs & {"product", "features", "screens", "specs"} and path.suffix in {".md", ".mdx", ".rst"})):
+        yield "product-specs"
     web_entry = dirs & {"public", "workers"} and path.suffix in {".js", ".ts", ".mjs"}
     if web_entry or path.name in MANIFESTS or name in {"layout.tsx", "main.ts", "main.py", "main.go"}:
         yield "architecture"
     if dirs & {"components", "ui", "widgets"}:
         yield "components"
-    if (dirs & {"theme", "tokens", "design-system", "styles"} or
+    if (name in {"design.md", "design-system.md"} or dirs & {"theme", "tokens", "design-system", "styles"} or
             name.startswith(("tailwind.config.", "globals.", "theme.", "tokens.", "palette."))):
         yield "design-system"
     if (dirs & {"apis", "api", "controllers", "controller", "contracts", "proto"} or
@@ -112,7 +116,12 @@ def scan(db, notes):
                    (topic, versions[topic], entry["summary"]))
     summaries = {topic: text for topic, key, text in db.execute("SELECT * FROM notes")
                  if versions.get(topic) == key}
-    return {"sources": groups, "versions": versions, "summaries": summaries,
+    try:
+        records = read_index()
+        reference_info = {"standards": records, "used_by": used_by(records)}
+    except (ValueError, OSError) as error:
+        reference_info = {"standards_error": str(error)}
+    return {**reference_info, "sources": groups, "versions": versions, "summaries": summaries,
             "package_scripts": scripts, "changed": sorted(changed),
             "removed": sorted(removed)}
 

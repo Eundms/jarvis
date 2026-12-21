@@ -8,6 +8,8 @@ from activities import CAPABILITIES, select, steps
 DOMAINS = {
     "ui": ("frontend", "designer"),
     "design": ("designer",),
+    "product-plan": ("planner",),
+    "design-system": ("designer",),
     "web": ("frontend",),
     "api": ("backend",),
     "service": ("backend",),
@@ -39,7 +41,8 @@ SIGNALS = {
 DIAGNOSTICS = {"health", "db-health"}
 IMPLEMENTERS = {roles[0] for domain, roles in DOMAINS.items() if domain not in DIAGNOSTICS}
 LEADS = {"sre": "sre", "feature": "planner", "issue": "qa", "infra": "architect",
-         "docs": "documentation", "design": "designer", "maintenance": "tech-lead"}
+         "docs": "documentation", "design": "designer", "maintenance": "tech-lead",
+         "standards": "planner"}
 
 
 def validate_owners(owners, required, mode):
@@ -62,7 +65,7 @@ def assign(data, previous, required):
     signals = data.get("signals", old.get("signals", []))
     if flow == "sre" and mode != "verify":
         raise ValueError("운영 진단은 verify 전용입니다.")
-    if "work" not in data and "work" not in old and flow not in ("sre", "docs", "maintenance", "design"):
+    if "work" not in data and "work" not in old and flow not in ("sre", "docs", "maintenance", "design", "standards"):
         if signals or "owners" in data or "assignees" in data or "activities" in data:
             raise ValueError("직군 배정에는 work가 필요합니다.")
         return {}  # Legacy handoffs and early planning before work is scoped.
@@ -78,6 +81,11 @@ def assign(data, previous, required):
         raise ValueError("문서화 플로우에서는 README 작업만 배정하세요.")
     if flow == "design" and set(work.values()) != {"design"}:
         raise ValueError("디자인 전용 플로우에는 design 작업만 배정하세요.")
+    standards = {"product-plan", "design-system"}
+    if flow == "standards" and not set(work.values()) <= standards:
+        raise ValueError("프로젝트 기준 정리와 제품 구현을 분리하세요.")
+    if flow != "standards" and standards.intersection(work.values()):
+        raise ValueError("프로젝트 기준 변경은 standards 플로우로 진행하세요.")
     if any(work.get(k) != v for k, v in old.get("work", {}).items()):
         raise ValueError("이전 작업 영역을 유지하고 추가 범위는 새 작업 ID로 지정하세요.")
     owners = {task: DOMAINS[domain][0] for task, domain in work.items()}
@@ -90,8 +98,10 @@ def assign(data, previous, required):
     advisors = {SIGNALS[s] for s in signals}
     for domain in work.values():
         advisors.update(DOMAINS[domain][1:])
-    activities = select(data, old, owners, advisors)
+    activities = select(data, old, work, owners, advisors)
     lead = LEADS.get(flow)
+    if flow == "standards" and lead not in owners.values():
+        lead = "designer"
     if flow == "maintenance" and lead not in advisors:
         lead = next(owners[key] for key in work if work[key] != "readme")
     advisors.difference_update({lead, *owners.values()})

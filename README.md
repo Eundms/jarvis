@@ -8,6 +8,7 @@ Codex에서는 `$jarvis-workflow <요청>`, Claude Code에서는 `/jarvis-workfl
 | [기능 개발](flows/feature/skills/jarvis-feature-workflow/SKILL.md) | `jarvis-feature-workflow` | Spec Kit 명세 → 계획 → 작업 → 구현. 명세 대비 누락을 보완하고 인수 시나리오를 검증한다. |
 | [유지보수](flows/maintenance/skills/jarvis-maintenance-workflow/SKILL.md) | `jarvis-maintenance-workflow` | 리팩터링, 성능 개선, 기술 부채 해소, 보안 강화의 목표를 정하고 변경 전후를 비교한다. |
 | [디자인](flows/design/skills/jarvis-design-workflow/SKILL.md) | `jarvis-design-workflow` | 디자이너가 화면 흐름·상태별 시안과 구현 명세를 작성하고 디자인 시스템과 대조한다. |
+| [프로젝트 기준](flows/standards/skills/jarvis-standards-workflow/SKILL.md) | `jarvis-standards-workflow` | 화면·기능 기획서와 디자인 시스템을 정리해 이후 개발·리뷰·QA가 같은 결정을 참조하도록 한다. |
 | [인프라](flows/infra/skills/jarvis-infra-workflow/SKILL.md) | `jarvis-infra-workflow` | 배포 선언에서 환경별 입력을 찾아 Kubernetes 전문 스킬로 검토하고, 공통 검증 스킬로 로컬 렌더링 결과를 확인한다. |
 | [운영 진단](flows/sre/skills/jarvis-sre-workflow/SKILL.md) | `jarvis-sre-workflow` | SRE가 영향과 시점을 확인하고 관련 직군과 원인 후보를 좁힌다. 별도 QA가 근거를 확인한 뒤 완화안과 미확인 항목을 보고한다. |
 | [문서화](flows/docs/skills/jarvis-docs-workflow/SKILL.md) | `jarvis-docs-workflow` | 프로젝트·패키지 README를 작성하거나 갱신한다. 리뷰와 QA에서 설명, 실행 예시, 링크를 검증한다. |
@@ -20,7 +21,7 @@ Python 3.10 이상에서 Jarvis 저장소의 스크립트를 실행한다. 대�
 python3 jarvis.py init /path/to/project
 ```
 
-플로우 하나만 설치하려면 끝에 `--flow issue`, `--flow feature`, `--flow maintenance`, `--flow design`, `--flow infra`, `--flow sre`, `--flow docs` 중 하나를 붙인다. 선택한 플로우와 통합 진입점, 공통 직군 지침과 스킬을 Codex의 `.agents/skills/`와 Claude Code의 `.claude/skills/`에 설치한다. 부분 설치에서도 통합 진입점을 쓸 수 있다. 요청에 맞는 플로우가 빠져 있으면 해당 설치 옵션을 안내한다.
+플로우 하나만 설치하려면 끝에 `--flow`와 이름(`issue`, `feature`, `maintenance`, `design`, `standards`, `infra`, `sre`, `docs`)을 붙인다. 선택한 플로우와 통합 진입점, 공통 직군 지침과 스킬을 Codex의 `.agents/skills/`와 Claude Code의 `.claude/skills/`에 설치한다. 부분 설치에서도 통합 진입점을 쓸 수 있다. 요청에 맞는 플로우가 빠져 있으면 해당 설치 옵션을 안내한다.
 
 같은 진입점에 목적과 종료 지점을 적는다.
 
@@ -30,12 +31,36 @@ $jarvis-workflow 공유 일정을 CSV로 내보내고 싶어. 명세까지만 �
 $jarvis-workflow 배송비 중복 계산을 리팩터링하고 기존 동작을 검증해줘.
 $jarvis-workflow 상품 조회의 결과 순서를 유지하면서 중복 호출을 줄이고 전후 수치를 비교해줘.
 $jarvis-workflow 검색 결과가 비었거나 조회에 실패한 화면을 설계해줘. 구현은 제외해줘.
+$jarvis-workflow 기존 화면별 기획과 기능 정책, 공용 컴포넌트와 디자인 시스템을 프로젝트 기준으로 정리해줘.
 $jarvis-workflow 앱 차트의 환경별 values와 Service 연결을 배포 없이 확인해줘.
 $jarvis-workflow 알림 쓰기 오류가 늘었어. 첨부한 지표와 코드로 원인 후보와 회복 여부를 확인해줘.
 $jarvis-workflow 처음 온 개발자가 따라 할 수 있게 README의 설치와 실행 예시를 최신화해줘.
 ```
 
 기존 프로젝트에도 같은 설치 명령을 다시 실행하면 통합 진입점이 추가된다. 설치기는 내용이 같은 파일을 재사용한다. 이전 버전이나 로컬 편집본과 내용이 다르면 충돌 경로를 출력하고 쓰기 전에 중단한다. 업그레이드할 때는 그 경로의 변경을 검토한 뒤 새 버전과 병합하거나 기존 파일을 백업해 옮기고 다시 실행한다.
+
+## 프로젝트의 기획 의도와 디자인 시스템 유지하기
+
+기획자와 디자이너가 결정을 프로젝트 파일에 기록한다. 프로젝트 기준을 작성하거나 정리할 때는 전체 설치 또는 `--flow standards`를 사용한다. 이미 등록된 기준은 다른 플로우의 부분 설치에서도 읽을 수 있다.
+
+| 담당 | 관리하는 내용 | 기존 문서가 없을 때의 기본 위치 |
+|---|---|---|
+| [기획자](shared/skills/jarvis-product-spec/SKILL.md) | 화면 목적, 진입·복귀, 상태별 행동과 연결 기능 | `docs/product/screens/` |
+| 기획자 | 기능별 입력, 권한, 처리 규칙, 예외와 인수 조건 ID | `docs/product/features/` |
+| [디자이너](shared/skills/jarvis-design-system/SKILL.md) | 토큰 용도, 공용 컴포넌트의 실제 속성과 상태, 접근성·반응형 규칙, 예외 | `docs/design-system/` |
+
+원본 명세가 있으면 Spec Kit의 `spec.md` 등 기존 문서를 그대로 연결한다. [기준 목록 작성 예시](shared/skills/jarvis-workflow/references/standards.md)에 따라 `docs/jarvis/standards.json`에 문서 ID, 상태, 확정 근거, 적용 경로와 참조 관계를 기록한다. 설치만으로 프로젝트의 기준 파일이 생성되지는 않는다.
+
+예를 들어 검색 화면 `SCR-SEARCH`가 검색 정책 `FEAT-SEARCH`와 공용 버튼 규칙 `DS-BUTTON`을 참조한다고 하자. `src/search`가 해당 화면의 적용 경로라면 다음 작업에 세 기준이 함께 연결된다.
+
+```text
+$jarvis-workflow 검색 결과가 없을 때의 화면을 개선해줘. 기존 검색 정책과 디자인 시스템을 지켜줘.
+$jarvis-workflow 공용 버튼 규칙을 바꾸면 어느 화면이 영향을 받는지 확인만 해줘.
+```
+
+1. 조율자는 경로와 참조 관계를 따라 원문을 찾는다. 작업이 여러 개면 `bindings`로 담당 작업을 지정한다. `context.py`의 `used_by`에서 공용 규칙을 사용하는 화면과 기능도 확인할 수 있다.
+2. 개발자·리뷰어·QA는 같은 문서 버전을 대조한다. 예를 들어 검색 성공 0건의 ‘검색어 수정’과 조회 실패의 ‘다시 시도’를 각각 확인한다. 자동 추가된 기준별 검사에 ID와 검증 근거가 빠지거나 검토 중 문서가 바뀌면 완료로 처리할 수 없다.
+3. 새 제안은 `draft`, 이미 결정된 기준은 `approved`, 폐기된 항목은 `retired`로 구분한다. 초안은 검증을 통과해도 자동 확정되지 않는다. 의도적인 변경은 사유와 영향 범위를 기준 문서에 먼저 반영하고 새 작업에서 구현을 검증한다.
 
 ## 작업 시작과 재개
 

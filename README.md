@@ -56,6 +56,29 @@ $jarvis-workflow 앱 차트의 Service가 올바른 Pod를 선택하는지 배�
 | [`--flow sre`](flows/sre/skills/jarvis-sre-workflow/SKILL.md) | SRE와 DBA 등 관련 직군이 관측 자료를 읽기 전용으로 진단한다. |
 | [`--flow docs`](flows/docs/skills/jarvis-docs-workflow/SKILL.md) | README의 명령과 예시를 실제 코드와 대조한다. |
 
+## Jira에서 사용자 요구와 커밋을 연결하는 방법
+
+에픽은 사용자가 달성할 목표, 스토리는 검증할 행동 하나를 담는다. 조율자는 기존 티켓을 먼저 찾고, 필요한 직군마다 산출물을 맡을 **Task**를 만든다. 각 Task의 실행 단계는 **Subtask**로 나눈다. JAR에서는 스토리와 Task가 같은 에픽의 직접 자식이므로 두 티켓을 `Relates`로 연결한다.
+
+예를 들어 Jarvis의 **JAR-8**은 사용자 요구에서 코드 변경과 검증 결과까지 추적하는 에픽이다. **JAR-9**는 진행 중인 직군별 작업으로만 커밋할 수 있어야 한다는 스토리다. 이 스토리에 아래 네 Task를 연결했다.
+
+| 직군별 Task | 단계별 Subtask |
+|---|---|
+| JAR-10 기획 · 티켓 구성과 완료 기준 | JAR-14 연결 규칙 확정 → JAR-15 워크플로와 양식에 반영 |
+| JAR-11 개발 · 티켓 검사 훅 | JAR-16 Jira 관계 검증 → JAR-17 기존 훅 연동 |
+| JAR-12 QA · 유효하지 않은 커밋 차단 검증 | JAR-18 회귀 테스트 작성 → JAR-19 Git 동작과 통합 결과 확인 |
+| JAR-13 문서화 · 설치와 운영 안내 | JAR-20 README와 가이드 갱신 → JAR-21 예제와 링크 확인 |
+
+**Jarvis 자체를 새로 클론했다면** [Jira 조회 인증](docs/setup.md#jira-조회-인증)을 준비하고 저장소 루트에서 한 번 실행한다. Gitleaks가 PATH에 있으면 `--gitleaks`와 경로를 생략한다.
+
+```sh
+./jarvis install-hooks . --gitleaks /path/to/gitleaks
+```
+
+커밋 제목은 **진행 중인 Task 키**로 시작한다. 편집기가 열리기 전에 제목을 검사하므로 `git commit -m "[JAR-11] 티켓 검사 훅 연동"`처럼 실제 담당 Task 키와 설명을 함께 지정한다. 푸시할 때도 티켓을 다시 확인하므로 푸시가 끝날 때까지 Task를 진행 중으로 유지한다. 티켓을 확인할 수 없거나 관계가 잘못되면 Git 작업이 중단된다.
+
+[프로젝트별 설정과 차단 원인](docs/setup.md#jira-커밋-검사) · [기존 훅과 Gitleaks 보존](docs/setup.md#로컬-gitleaks-커밋푸시-훅)
+
 ## 기획 의도와 디자인 시스템을 어떻게 지킬까?
 
 기획자가 화면별 흐름과 기능 정책을, 디자이너가 팔레트와 공용 컴포넌트 사용 규칙을 관리한다. 이미 명세가 있으면 원문을 유지한다. `docs/jarvis/standards.json`에 적용 경로와 참조 관계를 등록하면 개발·리뷰·QA가 같은 버전을 대조한다. 초안은 자동 적용하지 않는다. 기준별 근거가 누락되거나 검증 도중 문서가 바뀌면 완료가 차단된다.
@@ -72,7 +95,7 @@ Jarvis 저장소에서 다음 명령으로 파일별 적용 기준을 미리 확
 
 [vvue 추억 지도 사례](docs/examples.md#vvue-화면별-기획과-디자인-시스템)에서는 프론트에서 화면·기능·디자인 기준 6개, 백엔드에서 기능 정책 3개를 같은 명령으로 확인했다.
 
-[설치·업그레이드와 선택 사항인 Gitleaks 훅](docs/setup.md) · [vvue 실행 사례와 검증 범위](docs/examples.md)
+[설치·업그레이드와 Git 훅](docs/setup.md) · [vvue 실행 사례와 검증 범위](docs/examples.md)
 
 ## 설치와 작업 관리
 

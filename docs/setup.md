@@ -69,9 +69,41 @@ flowchart TD
 | GitHub Issues | `{"tracker":"github","repository":"owner/repo"}` |
 | Jira | `{"tracker":"jira","site_url":"https://team.atlassian.net","project_key":"APP"}` |
 
-`init`과 `update`는 기존 `config.json`을 덮어쓰지 않는다. 이전 `.jarvis/jira.json`은 보존되며 자동으로 활성화되지 않는다. 기존 Jira 연동을 계속 쓸 경우 [VVUE 예시](../examples/vvue.json)를 참고해 대상을 확인한 후 새 설정에 옮긴다. 인증 정보는 연결된 도구에서 관리한다.
+`init`과 `update`는 기존 `config.json`을 덮어쓰지 않는다. 이전 `.jarvis/jira.json`은 보존되며 자동으로 활성화되지 않는다. 기존 Jira 연동을 계속 쓸 경우 [VVUE 예시](../examples/vvue.json)를 참고해 대상을 확인한 후 새 설정에 옮긴다.
 
-외부 티켓은 사용자가 허용한 범위에서 조율자가 연결된 도구로 처리한다. CLI 자체는 티켓을 발행하지 않는다. [Jira 연동](../flows/issue/skills/jarvis-issue-workflow/references/jira.md) · [이슈 작성 예시](../flows/issue/examples/couple-calendar.md)
+외부 티켓은 사용자가 허용한 범위에서 조율자가 연결된 도구로 처리한다. CLI 자체는 티켓을 발행하지 않는다. [공통 Jira 작업 절차](../shared/skills/jarvis-workflow/references/jira.md) · [이슈 작성 예시](../flows/issue/examples/couple-calendar.md)
+
+## Jira 커밋 검사
+
+Jarvis 저장소 자체에는 JAR 프로젝트가 설정돼 있다. 다른 프로젝트는 [티켓 설정](#티켓-설정)에서 `tracker`를 `jira`로 지정한다. `install-hooks`가 해당 사이트와 프로젝트 키를 로컬에 고정하므로 설치 전에 두 값을 확인한다. `local`과 `github`로 처음 설치하면 기존 Gitleaks 검사만 적용된다.
+
+### Jira 조회 인증
+
+Git 훅은 조율자의 Jira 세션과 별도로 티켓을 조회한다. 다음 중 한 가지를 준비한다.
+
+- **[Jira Cloud REST API 기본 인증](https://developer.atlassian.com/cloud/jira/platform/basic-auth-for-rest-apis/)**을 사용하려면 `https://<사이트>.atlassian.net`에서 사용할 수 있는 계정과 API 토큰을 준비한다. 비밀값 관리 도구로 Git을 실행하는 환경에 `JARVIS_JIRA_EMAIL`과 `JARVIS_JIRA_API_TOKEN`을 제공한다. 해당 계정에 Task, 스토리와 에픽을 읽을 권한이 필요하다. 인증값을 설정 파일이나 커밋에 넣지 않는다.
+- **외부 조회 프로그램**을 사용하려면 설치 명령에 `--jira-reader /absolute/path/to/reader`를 추가한다. 대상 저장소 바깥에 있는 신뢰할 수 있는 실행 파일의 절대 경로만 지정한다. 프로그램은 순서대로 사이트 URL과 Task 키를 인수로 받아 매번 Jira에서 현재 상태를 조회한다. 실패하면 0이 아닌 종료 코드를 반환한다. 성공하면 표준 출력의 JSON 객체에 `issues` 배열을 담아 Task, 연결된 스토리와 에픽을 반환한다. [응답 예시](../tests/test_ticket_hooks.py)의 `issues()`처럼 각 객체에 `key`와 `fields`를 넣고 프로젝트·유형·상태와 해당하는 `parent`, `issuelinks`, `subtasks`를 포함한다.
+
+같은 프로젝트에 훅을 재설치하면 기존 조회 프로그램을 유지한다. 프로그램을 바꾸려면 `--jira-reader`에 새 경로를 지정한다. 기본 인증으로 돌아가려면 `--jira-rest`를 붙여 재설치한다.
+
+### 설치와 사용
+
+1. Jarvis 저장소 루트에서 `./jarvis install-hooks .`을 실행한다. 다른 프로젝트라면 `.` 자리에 해당 Git 루트 경로를 넣는다. 기존 Jarvis Gitleaks 훅만 설치돼 있다면 같은 명령으로 갱신한다. [Gitleaks 설치와 규칙 지정](#로컬-gitleaks-커밋푸시-훅)을 참고한다.
+2. [유즈케이스별 티켓 구성 예시](../README.md#jira에서-사용자-요구와-커밋을-연결하는-방법)에 따라 변경할 기능의 스토리와 담당 Task를 찾는다. 해당 Task를 **진행 중**으로 전환하고 작업한다.
+3. 변경 파일을 Task별로 검토하고 스테이징한 뒤 대상 프로젝트에서 `git commit -m "[APP-42] 추억 편집 권한 검사 통일"`처럼 제목을 지정한다. `APP-42`는 담당 Task 키로 바꾼다. [Git 훅](https://git-scm.com/docs/githooks) 중 편집기 실행 전의 `prepare-commit-msg`와 메시지 확정 시점의 `commit-msg`에서 제목과 티켓을 검사한다. 제목을 비워 두면 편집기가 열리기 전에 차단된다.
+4. 검증 후 승인된 범위에서 푸시한다. `pre-push`는 전송 범위의 중간 커밋도 확인한다. 푸시에 성공한 뒤 관련 Task에 커밋과 검증 결과를 기록하고 완료 처리한다.
+
+### 검사가 차단된 경우
+
+| 확인할 항목 | 해결 방법 |
+|---|---|
+| 제목과 키 | 제목 첫머리에 대괄호로 감싼 해당 프로젝트의 Task 키 하나와 공백, 변경 설명을 쓴다. 에픽·스토리·Subtask 키는 사용할 수 없다. |
+| 유형과 상태 | 이슈 유형은 `Task` 또는 `작업`이어야 한다. 진행 중 상태 범주에서 상태 이름이 `진행 중` 또는 `In Progress`인지 확인한다. |
+| 관계 | Task 아래 Subtask가 하나 이상 있어야 한다. Task는 `Relates`로 스토리 한 개와 연결하고, 두 티켓의 부모를 같은 에픽으로 지정한다. 스토리와 에픽은 모두 열려 있어야 한다. |
+| 인증과 통신 | Git을 실행한 환경의 인증 정보, 사이트, 조회 권한과 네트워크를 확인한다. 오프라인이거나 응답을 확인할 수 없으면 검사를 통과할 수 없다. |
+| 앞선 커밋 | 푸시 범위에 포함된 이전 커밋의 제목과 Task 상태도 확인한다. 공개된 이력을 임의로 고치지 않는다. |
+
+훅은 설치한 체크아웃에만 적용된다. 새 클론과 다른 워크트리에서도 설치를 확인한다. 로컬 설정을 바꿀 수 있는 사용자는 훅을 비활성화할 수 있다. 모든 경로에서 적용해야 하는 정책은 원격 저장소에서도 별도로 검사한다.
 
 ## 기능 개발 설정
 

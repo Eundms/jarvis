@@ -51,6 +51,118 @@ class InstalledWorkflow(unittest.TestCase):
         return {"version": state["version"], "agent": agent, "checks": [check]}
 
 
+class DevOpsEngineer(InstalledWorkflow):
+    cases = {
+        "branch-strategy": ("bases", "integration"),
+        "pr-policy": ("protection", "merge"),
+        "jenkins": ("environments", "promotion"),
+        "jira-version": ("identity", "issues"),
+        "release-notes": ("range", "traceability"),
+        "deployment-procedure": ("rollout", "rollback"),
+        "codex-rules": ("scope", "commands"),
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.task = dict(flow="devops", mode="verify", next="consult", goal="delivery",
+                         paths=["worker.js"], work={"P": "pr-policy"}, handoff="check policy")
+
+    def checks(self, state, agent):
+        return dict(version=state["version"], agent=agent, checks=[
+            dict(id=key, status="pass", expected="scoped", actual="scoped", evidence="test fixture")
+            for key in state["required"]
+        ])
+
+    def test_individual_and_combined_jobs_use_only_requested_steps(self):
+        work = {}
+        for i, (domain, checks) in enumerate(self.cases.items()):
+            key = f"W{i}"
+            work[key] = domain
+            state = self.cli("save", key, "--rev", "0", data=dict(self.task, work={key: domain}))
+            self.assertEqual(state["team"]["lead"], "devops")
+            self.assertEqual(state["owners"], {key: "devops"})
+            self.assertEqual(state["skills"], {key: ["jarvis-" + domain, "jarvis-verify"]})
+            self.assertEqual(state["required"], {f"{key}/{suffix}": key for suffix in checks})
+        saved = self.submit("save", 0, dict(self.task, work=work))
+        self.assertEqual(set(saved["team"]["advisors"]), {"security", "sre", "release-manager"})
+        self.assertEqual(len(saved["required"]), 14)
+        task = dict(self.task, next="qa", work=work, assignees=dict.fromkeys(work, "ops"))
+        state = self.submit("save", 1, task, agent=".claude")
+        self.submit("qa", 2, self.checks(state, "ops"), reject=True)
+        report = self.checks(state, "qa")
+        self.submit("qa", 2, dict(report, checks=report["checks"][:-1]), reject=True)
+        done = self.submit("qa", 2, report)
+        self.assertEqual(done["next"], "done")
+        self.assertEqual(set(done["verified"]), set(saved["required"]))
+        plan = dict(version=done["version"], environments=[
+            dict(name="prod", previous="none", health="ready", stop="unready", recovery="remove")
+        ])
+        self.cli("plan", "job", script="deployment", data=plan, reject=True)
+        self.assertEqual(self.cli("list", script="deployment"), [])
+
+    def test_jenkins_change_can_hand_off_to_documentation_before_review(self):
+        task = dict(self.task, mode="change", next="developer", work={"J": "jenkins", "D": "readme"},
+                    assignees={"J": "ops"}, required={"D/usage": "D"})
+        self.submit("save", 0, task)
+        doc = self.submit("save", 1, dict(task, next="document", assignees={"D": "writer"}))
+        self.assertEqual(doc["owners"], {"J": "devops", "D": "documentation"})
+        self.assertEqual(doc["team"]["lead"], "devops")
+        state = self.submit("save", 2, dict(task, next="review"), agent=".claude")
+        self.assertEqual(set(state["required"]), {"J/environments", "J/promotion", "D/usage"})
+        self.submit("review", 3, self.checks(state, "writer"), reject=True)
+        passed = self.submit("review", 3, self.checks(state, "reviewer"))
+        self.assertEqual(self.submit("qa", 4, self.checks(passed, "qa"))["next"], "done")
+
+    def test_cannot_bypass_policy_roles_or_release_gates(self):
+        for invalid in ({"work": {}}, {"work": {"D": "readme"}}, {"work": {"P": "gitops"}},
+                        {"work": {"P": "release"}}, {"work": {"J": "jenkins", "F": "web"}},
+                        {"work": {"P": "pr-policy", "R": "release"}}, {"flow": "release"},
+                        {"flow": "infra", "work": {"P": "gitops"}, "activities": {"P": "pr-policy"}},
+                        {"activities": {"P": "fix"}}, {"activities": {"P": "jenkins"}},
+                        {"next": "planner"}, {"next": "qa"}, {"next": "developer"},
+                        {"required": {"P/merge": "J"}, "work": {"P": "pr-policy", "J": "jenkins"}},
+                        {"mode": "change", "next": "qa", "assignees": {"P": "ops"}}):
+            with self.subTest(invalid=invalid):
+                self.submit("save", 0, dict(self.task, **invalid), reject=True)
+        saved = self.submit("save", 0, dict(self.task, next="qa", assignees={"P": "ops"}))
+        report = self.checks(saved, "qa")
+        report["checks"][0]["status"] = "not_run"
+        self.assertEqual(self.submit("qa", 1, report)["next"], "reported")
+
+    def test_changed_policy_requires_independent_review_and_reassigns_to_owner(self):
+        task = dict(self.task, mode="change", next="review", assignees={"P": "ops"})
+        saved = self.submit("save", 0, task)
+        self.submit("review", 1, self.checks(saved, "ops"), reject=True)
+        reviewed = self.submit("review", 1, self.checks(saved, "reviewer"))
+        self.submit("qa", 2, self.checks(reviewed, "reviewer"), reject=True)
+        report = self.checks(reviewed, "qa")
+        report["checks"][0].update(status="fail", actual="missing", cause="implementation",
+                                    lesson="test required checks", regression="missing approval")
+        failed = self.submit("qa", 2, report)
+        self.assertEqual(failed["next"], "reassign")
+        self.assertEqual(failed["decision"]["assignments"], [
+            {"task": "P", "role": "devops", "ids": [report["checks"][0]["id"]], "agent": "ops"}
+        ])
+        self.file.write_text("updated")
+        retry = self.submit("save", 3, task)
+        self.assertNotEqual(retry["version"], reviewed["version"])
+        self.assertEqual(retry["required"], saved["required"])
+
+    def test_policy_files_are_detected_and_both_clients_share_context(self):
+        files = ["AGENTS.md", "api/AGENTS.override.md", "Jenkinsfile.prod", ".github/CODEOWNERS",
+                 ".github/workflows/check.yml", "docs/seoul-release.md"]
+        for name in files + ["docs/release-secret.md"]:
+            path = self.root / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_text(name)
+        before = self.cli(script="context")
+        self.assertEqual(set(before["sources"]["devops"]), set(files))
+        (self.root / "AGENTS.md").write_text("changed")
+        after = self.cli(script="context", agent=".claude")
+        self.assertNotEqual(before["versions"]["devops"], after["versions"]["devops"])
+        self.assertEqual(after["changed"], ["AGENTS.md"])
+
+
 class ReleaseWorkflow(InstalledWorkflow):
     def setUp(self):
         super().setUp()

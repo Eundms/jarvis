@@ -78,6 +78,7 @@ $jarvis-workflow 달력 알림을 누르면 해당 날짜가 이미 열린 창�
 | 모듈 간 책임 변경·기술 부채 | [Tech Lead](../shared/skills/jarvis-workflow/references/tech-lead.md)가 영향과 변경 순서를 검토한다. 한 모듈의 작은 리팩터링은 담당 개발자가 진행한다. |
 | API·비즈니스 로직·앱 쿼리 | [백엔드](../shared/skills/jarvis-workflow/references/backend.md)가 맡고 앱 쿼리는 [DBA](../shared/skills/jarvis-workflow/references/dba.md)가 함께 살핀다. |
 | 스키마·마이그레이션·DB 상태 | DBA가 [쿼리·인덱스](../shared/skills/jarvis-db-query/SKILL.md), [이행·복구 계획](../shared/skills/jarvis-db-change/SKILL.md), [잠금·연결·용량](../shared/skills/jarvis-db-health/SKILL.md) 중 필요한 단계만 실행한다. 변경 요청에서만 지정된 로컬 DB 파일을 수정한다. |
+| 공통 개발·운영 절차 | [DevOps Engineer](../shared/skills/jarvis-devops/SKILL.md)의 `devops` 플로우에서 요청한 영역별로 담당 스킬과 필수 QA 조건을 선택한다. |
 | 배포·클라우드 선언 | [DevOps](../shared/skills/jarvis-workflow/references/devops.md)가 배포 입력과 선언을 맡고, 공급자 리소스는 [클라우드 담당](../shared/skills/jarvis-workflow/references/cloud.md)이 검토한다. |
 | 운영 장애·지연 | [SRE](../shared/skills/jarvis-workflow/references/sre.md)가 영향을 분석하고 증거에 따라 DBA·백엔드·DevOps 등을 호출하도록 조율자에게 요청한다. |
 | 접근 제어·병목·비용 | 해당 근거가 있을 때 [보안](../shared/skills/jarvis-workflow/references/security.md), [성능](../shared/skills/jarvis-workflow/references/performance.md), [비용](../shared/skills/jarvis-workflow/references/cost.md) 담당자가 자문한다. |

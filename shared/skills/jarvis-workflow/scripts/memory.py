@@ -93,6 +93,11 @@ def checkpoint(data, previous):
                                                  for k, v in required.items()):
         raise ValueError("required에 인수 조건 ID와 담당 작업 ID가 필요합니다.")
     assignment = assign(data, previous, required)
+    if data["flow"] == "devops":
+        if stage not in ("consult", "developer", "document", "review", "qa", "blocked", "stopped"):
+            raise ValueError("DevOps 정책 검토와 로컬 구현 단계만 사용할 수 있습니다.")
+        if stage in ("review", "qa") and assignment["work"].keys() - assignment["assignees"].keys():
+            raise ValueError("독립 검토 전에 각 작업의 실제 담당자 ID를 기록하세요.")
     if data["flow"] == "release":
         if stage not in ("consult", "qa", "blocked", "stopped"):
             raise ValueError("릴리즈 준비와 검증 단계만 사용할 수 있습니다.")

@@ -1,11 +1,12 @@
 """Resolve scoped tasks and observed signals into Jarvis role assignments."""
 import json
 
-from activities import CAPABILITIES, select, steps
+from activities import CAPABILITIES, DEVOPS, select, steps
 
 # The coordinator interprets the request. The registry never guesses from filenames
 # or ticket prefixes, and never grants access to a live environment.
 DOMAINS = {
+    **{domain: ("devops",) for domain in DEVOPS},
     "ui": ("frontend", "designer"),
     "design": ("designer",),
     "product-plan": ("planner",),
@@ -45,7 +46,7 @@ DEPLOYMENT_TEAM = {"lead": "devops", "advisors": ["release-manager", "qa", "sre"
 IMPLEMENTERS = {roles[0] for domain, roles in DOMAINS.items() if domain not in READ_ONLY}
 LEADS = {"sre": "sre", "feature": "planner", "issue": "qa", "infra": "architect",
          "docs": "documentation", "design": "designer", "maintenance": "tech-lead",
-         "standards": "planner", "release": "release-manager"}
+         "standards": "planner", "release": "release-manager", "devops": "devops"}
 
 
 def validate_owners(owners, required, mode):
@@ -69,7 +70,7 @@ def assign(data, previous, required):
     if flow == "sre" and mode != "verify":
         raise ValueError("운영 진단은 verify 전용입니다.")
     if "work" not in data and "work" not in old and flow not in (
-            "sre", "docs", "maintenance", "design", "standards", "release"):
+            "sre", "docs", "maintenance", "design", "standards", "release", "devops"):
         if signals or "owners" in data or "assignees" in data or "activities" in data:
             raise ValueError("직군 배정에는 work가 필요합니다.")
         return {}  # Legacy handoffs and early planning before work is scoped.
@@ -81,6 +82,12 @@ def assign(data, previous, required):
         raise ValueError(f"signals에는 확인한 근거의 종류를 지정하세요: {sorted(SIGNALS)}")
     if mode == "change" and READ_ONLY.intersection(work.values()):
         raise ValueError("운영 진단과 릴리즈 검증은 변경 작업과 분리하세요.")
+    domains = set(work.values())
+    if flow == "devops":
+        if not domains.intersection(DEVOPS) or domains.difference(DEVOPS, {"readme"}):
+            raise ValueError("DevOps 업무와 관련 README 작업만 함께 지정하세요.")
+    elif domains.intersection(DEVOPS):
+        raise ValueError("DevOps 정책과 자동화는 devops 플로우의 별도 작업으로 지정하세요.")
     if flow == "release" and (len(work) != 1 or "release" not in work.values()):
         raise ValueError("릴리즈 후보 하나에 release 작업 ID 하나를 지정하세요.")
     if flow != "release" and "release" in work.values():

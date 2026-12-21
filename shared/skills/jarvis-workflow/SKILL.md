@@ -1,6 +1,6 @@
 ---
 name: jarvis-workflow
-description: Jarvis 통합 진입점. 화면·기능 기획서와 디자인 시스템 관리, 이슈 처리, 기능 개발, 리팩터링·성능 개선, UI/UX 디자인, Kubernetes 인프라, 운영 진단, README, 릴리즈 준비와 버전 관리, 환경별 배포·롤백 관리를 시작하거나 재개한다. 직군과 업무 유형을 배정하고 리뷰·QA와 재작업을 조율한다.
+description: Jarvis 통합 진입점. 기획과 디자인 시스템, 이슈 처리, 개발·개선, UI/UX, Kubernetes, 운영 진단, README, 릴리즈와 배포를 조율한다. DevOps Engineer에게 브랜치·GitHub PR 정책, Jenkins, Jira 버전, 릴리즈 노트 자동 생성, 배포·롤백 절차, Codex 규칙을 맡긴다.
 ---
 
 # 플로우 선택과 실행
@@ -25,6 +25,7 @@ description: Jarvis 통합 진입점. 화면·기능 기획서와 디자인 시�
 
 | 요청의 목표 | 실행할 스킬 | 설치 옵션 |
 |---|---|---|
+| FE·BE 공통 브랜치 전략, GitHub 보호·PR 정책, Jenkins 파이프라인, Jira 버전 연결, 릴리즈 노트 자동 생성, 배포·복구 절차 설계, Codex 공통 작업 규칙 | [`jarvis-devops`](../jarvis-devops/SKILL.md) | 모든 플로우에 포함 |
 | 제품 버전 결정, 릴리즈 후보 구성, 변경 내역과 배포 준비 상태 확인 | [`jarvis-release`](../jarvis-release/SKILL.md) | 모든 플로우에 포함 |
 | 릴리즈 후보의 환경별 배포 계획, 승인·적용 이력, 배포 후 검증과 롤백 관리 | [`jarvis-deployment`](../jarvis-deployment/SKILL.md) | 모든 플로우에 포함 |
 | 프로젝트에 계속 사용할 화면·기능 기획서와 디자인 시스템의 구축·정리·갱신·점검 | `jarvis-standards-workflow` | `--flow standards` |
@@ -42,6 +43,7 @@ description: Jarvis 통합 진입점. 화면·기능 기획서와 디자인 시�
 
 | 플로우 | 역할별 순서 |
 |---|---|
+| 개발·운영 공통 절차 | [DevOps Engineer](references/devops.md)가 요청한 정책과 자동화만 작업별로 분리하고 실제 설정을 대조한다. 변경은 독립 리뷰 후 QA로 넘긴다. |
 | 릴리즈 준비 | [릴리즈 매니저](references/release-manager.md)가 버전과 후보를 확정한다. 독립 QA가 같은 후보를 판정한 뒤 릴리즈 매니저가 결과와 남은 위험을 정리한다. |
 | 배포 관리 | [DevOps](references/devops.md)가 릴리즈 작업 ID로 [배포 기록](references/dispatch.md#배포-관리)을 확인한다. 환경마다 승인과 적용 버전을 대조하고 QA와 SRE가 기능 및 서비스 상태를 확인한다. |
 | 프로젝트 기준 | 기획자가 화면과 기능의 의도를, 디자이너가 토큰과 공용 컴포넌트 규칙을 관리한다. 근거와 적용 범위를 연결하고 독립 검증한다. |

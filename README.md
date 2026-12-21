@@ -14,6 +14,9 @@ flowchart TD
     B -->|기획과 디자인 시스템 관리| S["프로젝트 기준"] --> R
     B -->|장애 분석| O["읽기 전용 운영 진단"] --> Q
     B -->|README 갱신| W["문서화"] --> R
+    B -->|브랜치·PR·CI/CD·공통 규칙| E["DevOps Engineer가 요청한 절차만 선택"]
+    E -->|정책과 자동화 변경| R
+    E -->|점검만 요청| Q
     B -->|버전과 릴리즈 준비| L["릴리즈 매니저가 후보 확정"] --> Q
     B -->|환경별 배포 관리| P["DevOps가 QA를 통과한 후보 확인"]
     P --> P1["환경별 승인·적용·상태 확인 기록"]
@@ -46,6 +49,7 @@ $jarvis-workflow 일정 수정 후 상대 화면에 이전 시간이 남아. 재
 $jarvis-workflow 공유 일정을 CSV로 내보내고 싶어. 명세까지만 만들어줘.
 $jarvis-workflow 기존 화면과 기능 정책, 디자인 시스템을 정리하고 다음 개발 작업이 참조하도록 연결해줘.
 $jarvis-workflow 앱 차트의 Service가 올바른 Pod를 선택하는지 배포 없이 확인해줘.
+$jarvis-workflow 프론트와 백엔드의 브랜치 전략과 PR 보호 규칙을 비교하고 공통안을 만들어줘.
 $jarvis-workflow 이번 vvue 릴리즈 버전을 제안하고 프론트·백엔드·GitOps 후보의 QA 결과와 롤백 계획을 확인해줘.
 $jarvis-workflow 릴리즈 작업 REL-21의 스테이징 배포 기록을 확인하고 운영 배포 전에 남은 조건만 알려줘.
 ```
@@ -60,6 +64,30 @@ $jarvis-workflow 릴리즈 작업 REL-21의 스테이징 배포 기록을 확인
 | [`--flow maintenance`](flows/maintenance/skills/jarvis-maintenance-workflow/SKILL.md) | 리팩터링과 성능 개선의 변경 전후를 비교한다. |
 | [`--flow sre`](flows/sre/skills/jarvis-sre-workflow/SKILL.md) | SRE와 DBA 등 관련 직군이 관측 자료를 읽기 전용으로 진단한다. |
 | [`--flow docs`](flows/docs/skills/jarvis-docs-workflow/SKILL.md) | README의 명령과 예시를 실제 코드와 대조한다. |
+
+## DevOps Engineer에게 어떤 일을 맡길까?
+
+[`$jarvis-workflow`](shared/skills/jarvis-devops/SKILL.md)가 요청한 결과에 맞춰 아래 업무를 조합한다. 한 가지를 요청하면 해당 스킬과 공통 검증만 선택한다. 모든 플로우에 포함되며 기존 설치는 `./jarvis update /path/to/project`로 갱신한다.
+
+| 요청 | DevOps Engineer의 산출물 |
+|---|---|
+| [FE·BE 브랜치 전략](shared/skills/jarvis-branch-strategy/SKILL.md) | 저장소별 분기점, PR 대상, 호환 순서와 긴급 수정 경로 |
+| [GitHub 브랜치 보호와 PR 정책](shared/skills/jarvis-pr-policy/SKILL.md) | 실제 보호 범위, 승인·필수 검사·예외와 병합 판정표 |
+| [Jenkins 환경별 파이프라인](shared/skills/jarvis-jenkins/SKILL.md) | 환경별 입력, 빌드·승격, 승인·중단 조건 |
+| [Jira 릴리즈 버전](shared/skills/jarvis-jira-version/SKILL.md) | 프로젝트와 버전 ID 확인, 티켓별 수정 버전 변경안 |
+| [릴리즈 노트 자동 생성](shared/skills/jarvis-release-notes/SKILL.md) | 여러 저장소의 Git 범위에서 생성한 Markdown 초안과 Jira 키 후보 |
+| [운영 배포와 롤백 절차](shared/skills/jarvis-deployment-procedure/SKILL.md) | 운영 점검표, 실패 분기, 복구 기준과 재검증 방법 |
+| [Codex 공통 작업 규칙](shared/skills/jarvis-codex-rules/SKILL.md) | 저장소별 `AGENTS.md`의 공통 지침과 개별 검증 명령 |
+
+```text
+$jarvis-workflow Jenkins의 환경별 승격 조건과 운영 롤백 절차를 실행 없이 점검해줘.
+$jarvis-workflow 직전 배포와 이번 후보의 FE·BE 커밋으로 릴리즈 노트를 만들고 Jira 수정 버전과 대조해줘.
+$jarvis-workflow 기존 AGENTS.md를 보존하면서 프론트와 백엔드의 Codex 작업 규칙을 통일해줘.
+```
+
+릴리즈 매니저가 제품 버전과 포함 범위를 확정한다. DevOps Engineer는 그 근거를 Jira와 연결하고 노트 초안을 생성한다. 예를 들어 vvue Jenkins #112에서 #113까지의 웹 이력에는 이미 배포한 달력 변경의 병합도 들어 있었다. 생성기는 기준 커밋이 직접 부모이고 파일 트리가 같은 이 병합을 따로 표시했다. 새 키 후보는 KAN-225와 KAN-231이었다.
+
+정책 점검이나 초안 생성만으로 원격 설정 변경, 병합, 버전 게시 또는 배포가 실행되지는 않는다. 실제 운영 작업은 아래 배포 관리에서 릴리즈 ID와 별도 승인 근거를 확인한다.
 
 ## 릴리즈와 버전은 누가 관리할까?
 

@@ -10,8 +10,20 @@ class Profile(NamedTuple):
     advisor: str | None = None
 
 
+# Each delivery policy has its own work domain, skill and independent QA cases.
+DEVOPS = {
+    "branch-strategy": Profile(("branch-strategy",), ("bases", "integration")),
+    "pr-policy": Profile(("pr-policy",), ("protection", "merge"), "security"),
+    "jenkins": Profile(("jenkins",), ("environments", "promotion")),
+    "jira-version": Profile(("jira-version",), ("identity", "issues"), "release-manager"),
+    "release-notes": Profile(("release-notes",), ("range", "traceability"), "release-manager"),
+    "deployment-procedure": Profile(("deployment-procedure",), ("rollout", "rollback"), "sre"),
+    "codex-rules": Profile(("codex-rules",), ("scope", "commands")),
+}
+
 # Feature, fix and documentation keep the scenario IDs from the original flow.
 PROFILES = {
+    **DEVOPS,
     "feature": Profile(("code-analysis",)),
     "fix": Profile(("code-analysis",)),
     "refactor": Profile(("code-analysis", "characterize", "refactor-plan", "refactor"),
@@ -35,7 +47,7 @@ CAPABILITIES = {
     "frontend": DEVELOPMENT,
     "backend": DEVELOPMENT,
     "dba": DEVELOPMENT,
-    "devops": {"fix"} | MAINTENANCE,
+    "devops": {"fix"} | MAINTENANCE | set(DEVOPS),
     "cloud": {"fix"} | MAINTENANCE,
     "designer": {"design", "system"},
     "planner": {"planning"},
@@ -59,11 +71,15 @@ def select(data, old, work, owners, advisors):
                    "product-plan": "planning", "design-system": "system"}.get(work[task])
         if role in ("frontend", "backend", "dba"):
             default = {"feature": "feature", "issue": "fix"}.get(flow)
+        if work[task] in DEVOPS:
+            default = work[task]
         activity = requested.get(task, activities.get(task, default))
         if activity is None and task not in requested and flow != "maintenance":
             continue
         if not isinstance(activity, str) or activity not in CAPABILITIES.get(role, set()):
             raise ValueError(f"{task}의 {role} 담당자가 수행할 수 없는 업무 유형입니다.")
+        if (activity in DEVOPS or work[task] in DEVOPS) and activity != work[task]:
+            raise ValueError("DevOps 작업 영역과 업무 유형이 일치해야 합니다.")
         if role in ("designer", "planner") and activity != default:
             raise ValueError("화면 설계와 프로젝트 기준 편집은 별도 작업입니다.")
         if task in activities and activity != activities[task]:

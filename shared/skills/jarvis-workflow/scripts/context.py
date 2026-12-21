@@ -58,6 +58,13 @@ def categories(path):
             or name.startswith(("prometheus.", "otel-collector.", "alertmanager."))):
         yield "observability"
     readme = name == "readme" or name.startswith("readme.")
+    if (name in {"jenkinsfile", "codeowners", "pull_request_template.md", "agents.md",
+                 "agents.override.md", "contributing.md", "changelog.md", "release.md"}
+            or name.startswith("jenkinsfile.")
+            or (".github" in dirs and dirs & {"workflows", "rulesets", "pull_request_template"})
+            or ("docs" in dirs and path.suffix == ".md"
+                and any(word in name for word in ("branch", "release", "rollback", "deploy")))):
+        yield "devops"
     if readme or (path.suffix.lower() in {".md", ".mdx", ".rst"} and "docs" in dirs):
         yield "documentation"
     if (readme or name in {"agents.md", "claude.md", "contributing.md", "constitution.md",

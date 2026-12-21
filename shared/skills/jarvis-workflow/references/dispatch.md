@@ -22,6 +22,7 @@ Jira 변경 작업은 조율자가 [티켓 관계와 상태](jira.md)를 확인�
 | `api`, `service`, `query` 앱 쿼리 | [backend](backend.md), query에는 [dba](dba.md) 동참 | `application` 앱 예외·트랜잭션 |
 | `schema`, `migration`, `db-health` 상태 진단 | [dba](dba.md) | `database` SQL·락·연결 대기·용량 |
 | `gitops` 배포 선언, `cloud` 공급자 리소스 | [devops](devops.md), [cloud](cloud.md) | `deployment` 배포·Pod 변화, `provider` 공급자 한도·네트워크 |
+| [브랜치부터 운영 절차까지 7개 업무](../../jarvis-devops/SKILL.md) | [DevOps Engineer](devops.md) · `flow: devops` | PR 보호는 보안, Jira 버전과 노트는 릴리즈 매니저, 운영 절차는 SRE |
 | `health` 운영 지표 | [sre](sre.md) | `reliability` 가용성·복구 기준 |
 | `readme` 프로젝트·패키지 README | [documentation](documentation.md) | `usage` 설치·설정·호출 방법의 변화 |
 | `release` 제품 버전·릴리즈 후보·배포 준비 | [release-manager](release-manager.md) | `deployment` 적용 순서, `database` 이행 계획, `contract` 호환성 |
@@ -44,7 +45,7 @@ Jira 변경 작업은 조율자가 [티켓 관계와 상태](jira.md)를 확인�
 
 ## 릴리즈 관리
 
-제품 버전 선정, 릴리즈 노트나 배포 준비 판정을 요청하면 별도 `flow: release`, `mode: verify`, `work: {"R":"release"}`로 [릴리즈 매니저](release-manager.md)를 호출한다. 일반적인 의존성 업데이트나 배포 선언 수정은 기존 플로우로 처리한다. [릴리즈 후보 인계](../../jarvis-release/SKILL.md#조율자-인계)에 따라 매니저와 독립 QA에게 같은 후보를 전달한다. QA가 실패하면 담당 작업에 근거를 전달하고 출시를 보류한다. 승인된 실행 범위는 별도로 확인한다.
+버전 선정, 릴리즈 노트 확정이나 배포 준비 판정은 별도 `flow: release`, `mode: verify`, `work: {"R":"release"}`로 [릴리즈 매니저](release-manager.md)를 호출한다. Jira 버전 동기화, Git 이력에서 노트 초안 생성이나 관련 자동화는 [DevOps Engineer](../../jarvis-devops/SKILL.md)에게 맡긴다. 두 목적이 모두 있으면 작업 ID를 분리하고 같은 커밋과 버전 근거를 넘긴다. [릴리즈 후보 인계](../../jarvis-release/SKILL.md#조율자-인계)에 따라 매니저와 독립 QA에게 같은 후보를 전달한다. QA가 실패하면 담당 작업에 근거를 전달하고 출시를 보류한다. 승인된 실행 범위는 별도로 확인한다.
 
 ## 배포 관리
 

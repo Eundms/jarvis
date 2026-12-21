@@ -21,6 +21,7 @@ DOMAINS = {
     "health": ("sre",),
     "db-health": ("dba",),
     "readme": ("documentation",),
+    "release": ("release-manager",),
 }
 SIGNALS = {
     "user-flow": "designer",
@@ -38,15 +39,15 @@ SIGNALS = {
     "spend": "cost",
     "usage": "documentation",
 }
-DIAGNOSTICS = {"health", "db-health"}
-IMPLEMENTERS = {roles[0] for domain, roles in DOMAINS.items() if domain not in DIAGNOSTICS}
+READ_ONLY = {"health", "db-health", "release"}
+IMPLEMENTERS = {roles[0] for domain, roles in DOMAINS.items() if domain not in READ_ONLY}
 LEADS = {"sre": "sre", "feature": "planner", "issue": "qa", "infra": "architect",
          "docs": "documentation", "design": "designer", "maintenance": "tech-lead",
-         "standards": "planner"}
+         "standards": "planner", "release": "release-manager"}
 
 
 def validate_owners(owners, required, mode):
-    allowed = IMPLEMENTERS if mode == "change" else IMPLEMENTERS | {"sre"}
+    allowed = IMPLEMENTERS if mode == "change" else IMPLEMENTERS | {"sre", "release-manager"}
     if (not isinstance(owners, dict) or set(required.values()) - owners.keys()
             or any(not isinstance(role, str) or role not in allowed for role in owners.values())):
         raise ValueError("필수 작업별로 실행 모드에 맞는 담당 직군이 필요합니다.")
@@ -65,7 +66,8 @@ def assign(data, previous, required):
     signals = data.get("signals", old.get("signals", []))
     if flow == "sre" and mode != "verify":
         raise ValueError("운영 진단은 verify 전용입니다.")
-    if "work" not in data and "work" not in old and flow not in ("sre", "docs", "maintenance", "design", "standards"):
+    if "work" not in data and "work" not in old and flow not in (
+            "sre", "docs", "maintenance", "design", "standards", "release"):
         if signals or "owners" in data or "assignees" in data or "activities" in data:
             raise ValueError("직군 배정에는 work가 필요합니다.")
         return {}  # Legacy handoffs and early planning before work is scoped.
@@ -75,8 +77,12 @@ def assign(data, previous, required):
         raise ValueError(f"work에 작업 ID와 작업 영역을 지정하세요: {sorted(DOMAINS)}")
     if not isinstance(signals, list) or not all(isinstance(s, str) and s in SIGNALS for s in signals):
         raise ValueError(f"signals에는 확인한 근거의 종류를 지정하세요: {sorted(SIGNALS)}")
-    if mode == "change" and DIAGNOSTICS.intersection(work.values()):
-        raise ValueError("운영 진단과 변경 작업을 분리하세요.")
+    if mode == "change" and READ_ONLY.intersection(work.values()):
+        raise ValueError("운영 진단과 릴리즈 검증은 변경 작업과 분리하세요.")
+    if flow == "release" and (len(work) != 1 or "release" not in work.values()):
+        raise ValueError("릴리즈 후보 하나에 release 작업 ID 하나를 지정하세요.")
+    if flow != "release" and "release" in work.values():
+        raise ValueError("릴리즈 검증은 release 플로우에서 진행하세요.")
     if flow == "docs" and set(work.values()) != {"readme"}:
         raise ValueError("문서화 플로우에서는 README 작업만 배정하세요.")
     if flow == "design" and set(work.values()) != {"design"}:
@@ -95,6 +101,7 @@ def assign(data, previous, required):
     assignees = data.get("assignees", {})
     validate_assignees(assignees, owners)
     assignees = {**old.get("assignees", {}), **assignees}
+    assignees = {task: actor.strip() for task, actor in assignees.items()}
     advisors = {SIGNALS[s] for s in signals}
     for domain in work.values():
         advisors.update(DOMAINS[domain][1:])

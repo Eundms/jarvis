@@ -51,6 +51,97 @@ class InstalledWorkflow(unittest.TestCase):
         return {"version": state["version"], "agent": agent, "checks": [check]}
 
 
+class ReleaseTests(InstalledWorkflow):
+    def setUp(self):
+        super().setUp()
+        self.candidate = {
+            "product_version": "2.1.0", "rc": "2.1.0-rc.1",
+            "components": {
+                "web": {"commit": "a" * 40, "artifact": "sha256:" + "b" * 64},
+                "gitops": {"commit": "c" * 40, "artifact": "git:" + "c" * 40},
+            },
+        }
+        self.task = dict(flow="release", mode="verify", goal="check candidate",
+                         paths=["worker.js"], next="qa", handoff="review release evidence",
+                         work={"R": "release"}, assignees={"R": "manager"}, candidate=self.candidate)
+
+    def checks(self, state):
+        checks = [dict(id=key, status="pass", evidence="RC build 17", expected="ok", actual="ok")
+                  for key in state["required"]]
+        identity = next(check for check in checks if check["id"] == "R/candidate")
+        identity.update(expected=self.candidate["rc"], actual=self.candidate["rc"],
+                        candidate=self.candidate)
+        return dict(version=state["version"], agent="qa", checks=checks)
+
+    def test_manager_in_partial_install_and_independent_qa(self):
+        consult = dict(self.task, next="consult")
+        del consult["candidate"], consult["assignees"]
+        state = self.submit("save", 0, consult)
+        self.assertEqual(state["team"]["lead"], "release-manager")
+        self.assertEqual(state["owners"], {"R": "release-manager"})
+        self.assertEqual(state["skills"]["R"], ["jarvis-release", "jarvis-verify"])
+        self.assertEqual(set(state["required"]), {"R/candidate", "R/scope", "R/compatibility",
+                                                  "R/acceptance", "R/rollout", "R/rollback"})
+        self.submit("save", 1, dict(self.task, assignees={}), reject=True)
+        saved = self.submit("save", 1, self.task)
+        self.assertFalse(self.cli("resume", "job", agent=".claude")["stale"])
+        report = self.checks(saved)
+        self.submit("qa", 2, dict(report, agent="manager"), reject=True)
+        self.submit("qa", 2, dict(report, checks=report["checks"][:-1]), reject=True)
+        report["checks"][0]["evidence"] = ""
+        self.submit("qa", 2, report, reject=True)
+        done = self.submit("qa", 2, self.checks(saved), agent=".claude")
+        self.assertEqual(done["next"], "done")
+        self.assertEqual(done["candidate"], self.candidate)
+        self.assertEqual(set(done["verified"]), set(saved["required"]))
+
+    def test_release_qa_cannot_impersonate_a_distinct_agent_with_whitespace(self):
+        self.submit("save", 0, dict(self.task, assignees={"R": " \t"}), reject=True)
+        state = self.submit("save", 0, dict(self.task, assignees={"R": " manager\t"},
+                                           analysts=["\nops "]))
+        report = self.checks(state)
+        for actor in ("manager", "manager ", "\tmanager", "ops", "  ", ""):
+            self.submit("qa", 1, dict(report, agent=actor), reject=True)
+        self.assertEqual(state["assignees"]["R"], "manager")
+        self.assertEqual(state["analysts"], ["manager", "ops"])
+        done = self.submit("qa", 1, dict(report, agent=" qa "))
+        self.assertEqual(done["last_agent"], "qa")
+
+    def test_unpinned_input_and_wrong_flow_rejected(self):
+        for change in ({"mode": "change", "next": "consult"}, {"flow": "issue"},
+                       {"work": {"R": "gitops"}}, {"next": "planner"}, {"candidate": {}},
+                       {"candidate": dict(self.candidate, components={})}):
+            self.submit("save", 0, dict(self.task, **change), reject=True)
+        for commit, artifact in (("main", "git:main"), ("0" * 40, "git:" + "0" * 40),
+                                 ("a" * 40, "latest"), ("a" * 40, "git:" + "b" * 40)):
+            candidate = dict(self.candidate, components={"web": dict(commit=commit, artifact=artifact)})
+            self.submit("save", 0, dict(self.task, candidate=candidate), reject=True)
+
+    def test_changed_artifact_invalidates_a_pass_even_if_checkout_did_not_change(self):
+        saved = self.submit("save", 0, self.task)
+        report = self.checks(saved)
+        self.candidate["components"]["web"]["artifact"] = "sha256:" + "d" * 64
+        self.submit("qa", 1, report, reject=True)
+        self.submit("save", 1, self.task, reject=True)
+        other = self.cli("save", "other", "--rev", "0", data=self.task)
+        self.assertNotEqual(other["version"], saved["version"])
+        self.cli("qa", "other", "--rev", "1", data=report, reject=True)
+        self.file.write_text("changed")
+        self.assertTrue(self.cli("resume", "other")["stale"])
+        self.cli("qa", "other", "--rev", "1", data=self.checks(other), reject=True)
+
+    def test_failure_or_unverified_rollback_is_not_ready(self):
+        for status in ("fail", "not_run"):
+            state = self.cli("save", status, "--rev", "0", data=self.task)
+            report = self.checks(state)
+            rollback = next(c for c in report["checks"] if c["id"] == "R/rollback")
+            rollback.update(status=status, actual="missing", cause="implementation",
+                            lesson="record the last build", regression="locate previous image")
+            result = self.cli("qa", status, "--rev", "1", data=report)
+            self.assertEqual(result["next"], "reported")
+            self.assertIn("R/rollback", result["decision"]["blocked"])
+
+
 class ActivityTests(InstalledWorkflow):
     flow = "maintenance"
 
@@ -367,6 +458,15 @@ class StandardsTests(InstalledWorkflow):
 
 
 class WorkflowStateTests(InstalledWorkflow):
+    def test_normalized_author_and_reviewer_remain_excluded(self):
+        state = self.submit("save", 0, dict(self.handoff, developers=[" dev "]))
+        self.submit("review", 1, self.report(state, "dev"), reject=True)
+        reviewed = self.submit("review", 1, self.report(state, " reviewer "))
+        self.assertEqual(reviewed["reviewer"], "reviewer")
+        for actor in ("reviewer", "reviewer\t", " dev", " \n"):
+            self.submit("qa", 2, self.report(state, actor), reject=True)
+        self.assertEqual(self.submit("qa", 2, self.report(state, "qa"))["next"], "done")
+
     def test_review_reassignment_resume_and_recall(self):
         saved = self.submit("save", 0, self.handoff)
         self.submit("qa", 1, self.report(saved, "qa"), reject=True)

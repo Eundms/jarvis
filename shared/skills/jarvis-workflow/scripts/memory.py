@@ -6,14 +6,14 @@ from pathlib import Path
 import sqlite3
 import subprocess
 
-from activities import baselines, scenarios
+from activities import baselines, scenarios, validate_candidate
 from project import database, digest, git, local_file
 from route_qa import failure_key, has_text, read_object, route
 from standards import bind, checks as reference_checks
 from team import assign
 
 
-def version(paths):
+def version(paths, candidate=None):
     try:
         head = git("rev-parse", "--verify", "HEAD").decode().strip()
     except (FileNotFoundError, subprocess.CalledProcessError):
@@ -24,7 +24,11 @@ def version(paths):
         if path.exists() and not path.is_file():
             raise ValueError(f"검증 대상은 일반 파일이어야 합니다: {name}")
         files[name] = [digest(path), path.stat().st_mode] if path.exists() else None
-    data = json.dumps([head, files], sort_keys=True).encode()
+    # Keep legacy job hashes intact while binding release reports to all repositories.
+    inputs = [head, files]
+    if candidate is not None:
+        inputs.append(candidate)
+    data = json.dumps(inputs, sort_keys=True).encode()
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
@@ -89,6 +93,18 @@ def checkpoint(data, previous):
                                                  for k, v in required.items()):
         raise ValueError("required에 인수 조건 ID와 담당 작업 ID가 필요합니다.")
     assignment = assign(data, previous, required)
+    if data["flow"] == "release":
+        if stage not in ("consult", "qa", "blocked", "stopped"):
+            raise ValueError("릴리즈 준비와 검증 단계만 사용할 수 있습니다.")
+        pinned = (previous or {}).get("candidate")
+        candidate = data.get("candidate", pinned)
+        if pinned and candidate != pinned:
+            raise ValueError("릴리즈 후보가 변경되면 새 작업으로 검증하세요.")
+        if stage == "qa" and assignment["work"].keys() - assignment["assignees"].keys():
+            raise ValueError("독립 QA 전에 릴리즈 매니저의 실제 ID를 assignees에 기록하세요.")
+        if stage == "qa" or candidate is not None:
+            validate_candidate(candidate)
+            assignment["candidate"] = candidate
     activities = assignment.get("activities", {})
     if data["flow"] == "standards" and stage == "planner" and "planning" not in activities.values():
         raise ValueError("기획자에게 배정한 product-plan 작업이 필요합니다.")
@@ -118,39 +134,39 @@ def checkpoint(data, previous):
     developers = data.get("developers", [])
     if not isinstance(developers, list) or not all(has_text(d) for d in developers):
         raise ValueError("developers는 구현한 에이전트 ID 목록입니다.")
-    if previous:
-        developers = sorted(set(previous["developers"]).union(developers))
+    developers = {actor.strip() for actor in developers + (previous or {}).get("developers", [])}
     assigned = assignment.get("assignees", {}).values()
     if data["mode"] == "change":
-        developers = sorted(set(developers).union(assigned))
+        developers.update(assigned)
     if stage == "review" and not developers:
         raise ValueError("리뷰할 변경의 작성자를 지정하세요.")
     analysts = data.get("analysts", [])
     if not isinstance(analysts, list) or not all(has_text(a) for a in analysts):
         raise ValueError("analysts는 진단에 참여한 에이전트 ID 목록입니다.")
-    if previous:
-        analysts = sorted(set(previous.get("analysts", [])).union(analysts))
+    analysts = {actor.strip() for actor in analysts + (previous or {}).get("analysts", [])}
     if data["mode"] == "verify":
-        analysts = sorted(set(analysts).union(assigned))
+        analysts.update(assigned)
     if data["flow"] == "sre" and stage == "qa" and not analysts:
         raise ValueError("독립 검증 전에 진단 담당자의 ID를 기록하세요.")
-    current = version(paths)
+    current = version(paths, assignment.get("candidate"))
     baseline = baselines(data, previous or {}, activities, current)
     return {"flow": data["flow"], "goal": data["goal"], "mode": data["mode"],
-            "paths": paths, "next": stage, "required": required, "developers": developers,
-            **assignment, **references, "analysts": analysts,
+            "paths": paths, "next": stage, "required": required, "developers": sorted(developers),
+            **assignment, **references, "analysts": sorted(analysts),
             "handoff": data["handoff"], "version": current, "baselines": baseline,
             "failure_history": previous.get("failure_history", []) if previous else [],
             "attempt": previous["attempt"] if previous else 1}
 
 
 def record(db, job, state, stage, report):
-    if stage != state["next"] or state["version"] != version(state["paths"]):
+    if stage != state["next"] or state["version"] != version(state["paths"], state.get("candidate")):
         raise ValueError("단계 또는 작업 파일이 바뀌었습니다. resume으로 다시 확인하세요.")
     actor = report.get("agent")
-    if (not has_text(actor) or actor in state["developers"] or actor in state.get("analysts", [])
-            or actor == state.get("reviewer")):
+    # Saved jobs from older versions may still contain untrimmed participant IDs.
+    excluded = [*state["developers"], *state.get("analysts", []), state.get("reviewer", "")]
+    if not has_text(actor) or actor.strip() in {person.strip() for person in excluded}:
         raise ValueError("작성자·진단 담당자와 독립된 리뷰어·QA ID를 사용하세요.")
+    actor = actor.strip()
     result = route(state, report)
     for check in report["checks"]:
         if check["status"] != "fail":
@@ -226,7 +242,8 @@ def execute(db, args):
     if not row and args.action != "save":
         raise ValueError("저장된 작업 ID를 찾을 수 없습니다.")
     if args.action == "resume":
-        return dict(state, job=args.job, rev=rev, stale=state["version"] != version(state["paths"]))
+        current = version(state["paths"], state.get("candidate"))
+        return dict(state, job=args.job, rev=rev, stale=state["version"] != current)
     if args.rev != rev:
         raise ValueError(f"현재 rev는 {rev}입니다. 저장된 작업을 다시 읽으세요.")
     if state and state["next"] in ("done", "reported"):

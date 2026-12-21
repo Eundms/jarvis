@@ -24,6 +24,7 @@ Jira 변경 작업은 조율자가 [티켓 관계와 상태](jira.md)를 확인�
 | `gitops` 배포 선언, `cloud` 공급자 리소스 | [devops](devops.md), [cloud](cloud.md) | `deployment` 배포·Pod 변화, `provider` 공급자 한도·네트워크 |
 | `health` 운영 지표 | [sre](sre.md) | `reliability` 가용성·복구 기준 |
 | `readme` 프로젝트·패키지 README | [documentation](documentation.md) | `usage` 설치·설정·호출 방법의 변화 |
+| `release` 제품 버전·릴리즈 후보·배포 준비 | [release-manager](release-manager.md) | `deployment` 적용 순서, `database` 이행 계획, `contract` 호환성 |
 | 영역 공통 | [기획](planner.md), [설계](architect.md) | `requirements` 요구 충돌, `contract` 계약 변경 |
 | 영역 공통 | [security](security.md), [performance](performance.md), [cost](cost.md) | `access` 인증·권한·민감 정보, `bottleneck` 성능 비교, `spend` 과금 |
 
@@ -40,6 +41,10 @@ Jira 변경 작업은 조율자가 [티켓 관계와 상태](jira.md)를 확인�
 1. README 작성·갱신이 명시되면 `work`에 별도 작업 ID와 `readme`를 넣는다. 기능·이슈·인프라 변경으로 설치법, 환경 변수, 공개 API·명령, 테스트 또는 사용 절차가 달라지면 `signals`에 `usage`를 추가해 문서화 담당자가 영향부터 확인하게 한다. 단순 내부 리팩터링이나 문서가 이미 정확한 경우에는 불필요하게 편집하지 않는다.
 2. 허용된 변경 범위에서 기존 설명이 낡았거나 새 안내가 필요하면 제품 담당자의 결과를 받은 뒤 `next: document`로 저장한다. [문서화 담당자](documentation.md)에게 [공통 README 스킬](../../jarvis-readme/SKILL.md), 변경 근거와 문서 경로만 배정한다. 혼합 작업에서는 기존 플로우를 유지하며 별도 문서 플로우 설치가 필요 없다. 검증 전용, 운영 진단 또는 문서 편집이 제외된 요청에서는 수정 없이 차이만 보고한다.
 3. `paths`에 README와 근거 파일을 넣고, 문서별 필수 조건과 실제 담당 ID를 기록한다. 제품과 문서를 합친 최종 버전을 한 번에 리뷰·QA로 보낸다. 재작업으로 사용법이 달라지면 같은 문서 담당자에게 다시 확인시킨다.
+
+## 릴리즈 관리
+
+제품 버전 선정, 릴리즈 노트나 배포 준비 판정을 요청하면 별도 `flow: release`, `mode: verify`, `work: {"R":"release"}`로 [릴리즈 매니저](release-manager.md)를 호출한다. 일반적인 의존성 업데이트나 배포 선언 수정은 기존 플로우로 처리한다. [릴리즈 후보 인계](../../jarvis-release/SKILL.md#조율자-인계)에 따라 매니저와 독립 QA에게 같은 후보를 전달한다. QA가 실패하면 담당 작업에 근거를 전달하고 출시를 보류한다. 승인된 실행 범위는 별도로 확인한다.
 
 ## QA 인계
 

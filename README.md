@@ -14,6 +14,7 @@ flowchart TD
     B -->|기획과 디자인 시스템 관리| S["프로젝트 기준"] --> R
     B -->|장애 분석| O["읽기 전용 운영 진단"] --> Q
     B -->|README 갱신| W["문서화"] --> R
+    B -->|버전과 릴리즈 준비| L["릴리즈 매니저가 후보 확정"] --> Q
     B -->|배포 선언 확인| K["인프라"]
     I --> I1["증상 확인 → 티켓 → 재현"]
     F --> F1["Spec Kit 명세 → 계획 → 작업 분할"]
@@ -43,6 +44,7 @@ $jarvis-workflow 일정 수정 후 상대 화면에 이전 시간이 남아. 재
 $jarvis-workflow 공유 일정을 CSV로 내보내고 싶어. 명세까지만 만들어줘.
 $jarvis-workflow 기존 화면과 기능 정책, 디자인 시스템을 정리하고 다음 개발 작업이 참조하도록 연결해줘.
 $jarvis-workflow 앱 차트의 Service가 올바른 Pod를 선택하는지 배포 없이 확인해줘.
+$jarvis-workflow 이번 vvue 릴리즈 버전을 제안하고 프론트·백엔드·GitOps 후보의 QA 결과와 롤백 계획을 확인해줘.
 ```
 
 | 하나만 설치할 때 붙이는 옵션 | 시작 전 확인할 사항 |
@@ -55,6 +57,12 @@ $jarvis-workflow 앱 차트의 Service가 올바른 Pod를 선택하는지 배�
 | [`--flow maintenance`](flows/maintenance/skills/jarvis-maintenance-workflow/SKILL.md) | 리팩터링과 성능 개선의 변경 전후를 비교한다. |
 | [`--flow sre`](flows/sre/skills/jarvis-sre-workflow/SKILL.md) | SRE와 DBA 등 관련 직군이 관측 자료를 읽기 전용으로 진단한다. |
 | [`--flow docs`](flows/docs/skills/jarvis-docs-workflow/SKILL.md) | README의 명령과 예시를 실제 코드와 대조한다. |
+
+## 릴리즈와 버전은 누가 관리할까?
+
+[릴리즈 매니저](shared/skills/jarvis-workflow/references/release-manager.md)는 기존 버전 정책에 따라 제품 버전을 제안하고 각 저장소의 커밋과 빌드 결과를 후보 하나로 묶는다. 포함 티켓과 변경 내역, 배포 순서와 롤백 계획도 관리한다. 모든 플로우에 포함되며 기존 설치는 `./jarvis update /path/to/project`로 갱신한다.
+
+독립 QA는 [같은 후보](shared/skills/jarvis-release/SKILL.md)의 호환성과 인수 조건, 복구 절차를 검증한다. 실패나 미검증 항목이 있으면 출시를 보류한다. 후보가 바뀌면 다시 검증한다. 태그 생성·게시·배포·공지는 명시적인 요청이 있을 때만 진행한다.
 
 ## Jira에서 사용자 요구와 커밋을 연결하는 방법
 

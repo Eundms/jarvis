@@ -1,5 +1,6 @@
 """Select reusable steps independently of a task's implementation owner."""
 import math
+import re
 from typing import NamedTuple
 
 
@@ -24,6 +25,8 @@ PROFILES = {
     "planning": Profile(("product-spec",), ("intent", "acceptance")),
     "system": Profile(("design-system",), ("tokens", "components")),
     "documentation": Profile(("readme",)),
+    "release": Profile(("release",), ("candidate", "scope", "compatibility", "acceptance",
+                                    "rollout", "rollback")),
 }
 MAINTENANCE = {"refactor", "performance", "debt", "security"}
 BASELINED = {"refactor", "performance", "debt"}
@@ -37,6 +40,7 @@ CAPABILITIES = {
     "designer": {"design", "system"},
     "planner": {"planning"},
     "documentation": {"documentation"},
+    "release-manager": {"release"},
 }
 
 
@@ -51,7 +55,7 @@ def select(data, old, work, owners, advisors):
     flow = data["flow"]
     activities = dict(old.get("activities", {}))
     for task, role in owners.items():
-        default = {"design": "design", "readme": "documentation",
+        default = {"design": "design", "readme": "documentation", "release": "release",
                    "product-plan": "planning", "design-system": "system"}.get(work[task])
         if role in ("frontend", "backend", "dba"):
             default = {"feature": "feature", "issue": "fix"}.get(flow)
@@ -85,6 +89,24 @@ def scenarios(activities):
 
 def text(value):
     return isinstance(value, str) and bool(value.strip())
+
+
+def validate_candidate(candidate):
+    """A release identifies both the source and the exact deployable for each component."""
+    if (not isinstance(candidate, dict) or not text(candidate.get("product_version"))
+            or not text(candidate.get("rc")) or not isinstance(candidate.get("components"), dict)
+            or not candidate["components"]):
+        raise ValueError("제품 버전(product_version), 후보(rc), 구성 요소(components)가 필요합니다.")
+    for name, item in candidate["components"].items():
+        if not text(name) or not isinstance(item, dict):
+            raise ValueError("구성 요소별 이름과 릴리즈 입력이 필요합니다.")
+        commit, artifact = item.get("commit"), item.get("artifact")
+        if (not text(commit) or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit)
+                or not commit.strip("0")):
+            raise ValueError(f"{name}의 전체 Git 커밋 SHA가 필요합니다.")
+        if artifact != "git:" + commit and (
+                not text(artifact) or not re.fullmatch(r"sha256:(?!0{64}$)[0-9a-f]{64}", artifact)):
+            raise ValueError(f"{name}의 아티팩트 다이제스트 또는 같은 Git 커밋이 필요합니다.")
 
 
 def number(value):
@@ -138,6 +160,12 @@ def check_result(state, check):
     """A passing QA claim must agree with the recorded baseline."""
     key = state["required"][check["id"]]
     activity = state.get("activities", {}).get(key)
+    if activity == "release" and check["id"] == f"{key}/candidate":
+        candidate = state.get("candidate")
+        validate_candidate(candidate)
+        if (check.get("candidate") != candidate or
+                check["expected"] != candidate["rc"] or check["actual"] != candidate["rc"]):
+            raise ValueError("QA가 확인한 후보 버전과 구성 요소가 릴리즈 기록과 일치해야 합니다.")
     if activity not in BASELINED:
         return
     saved = state.get("baselines")

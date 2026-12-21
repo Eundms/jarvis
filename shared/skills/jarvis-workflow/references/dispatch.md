@@ -13,7 +13,9 @@
 
 | 작업 영역 | 담당과 지침 | 추가 자문이 필요한 근거 |
 |---|---|---|
-| `ui` 화면·동선, `web` 브라우저 로직 | [frontend](frontend.md), ui에는 [ux](ux.md) 동참 | `browser` 클라이언트 증상, `user-flow` 화면 흐름 |
+| `ui` 화면 구현, `web` 브라우저 로직 | [frontend](frontend.md), ui에는 디자이너 동참 | `browser` 클라이언트 증상 |
+| `design` UX 흐름·화면 시안·디자인 명세 | [designer](designer.md) | `user-flow` 화면 흐름 |
+| 모듈 간 책임 조정·기술 부채 | [tech-lead](tech-lead.md) | `cross-module` 여러 모듈의 책임 변경 |
 | `api`, `service`, `query` 앱 쿼리 | [backend](backend.md), query에는 [dba](dba.md) 동참 | `application` 앱 예외·트랜잭션 |
 | `schema`, `migration`, `db-health` 상태 진단 | [dba](dba.md) | `database` SQL·락·연결 대기·용량 |
 | `gitops` 배포 선언, `cloud` 공급자 리소스 | [devops](devops.md), [cloud](cloud.md) | `deployment` 배포·Pod 변화, `provider` 공급자 한도·네트워크 |
@@ -23,6 +25,12 @@
 | 영역 공통 | [security](security.md), [performance](performance.md), [cost](cost.md) | `access` 인증·권한·민감 정보, `bottleneck` 성능 비교, `spend` 과금 |
 
 예를 들어 `"work":{"W1":"ui","W2":"query","W3":"migration"},"signals":["access"]`이면 프론트·백엔드·DBA가 각각 맡고 UX·보안이 자문한다. W2 쿼리도 W3의 DBA가 함께 검토한다. 자문은 `next: consult`로 저장하고 근거·위험·검증 조건만 받는다. 새 근거가 생기면 기존 작업을 유지하고 영역을 추가한다. `developer`는 구현 단계명이다. 이 단계의 각 담당자에게 [공통 개발 지침](developer.md)과 담당 직군 지침을 함께 준다. 변경은 해당 작업의 지정 로컬 경로에 한정한다. 자문, 운영 진단, 검증 전용에서는 모든 직군이 제품과 운영 환경을 변경할 수 없다.
+
+직군별로 [업무 유형과 검증 조건](activities.md)을 확인한다. `activities`와 `work`는 같은 ID를 사용한다. 조율자는 유형별 공통 스킬과 원래 플로우의 지침을 함께 전달한다.
+
+## 디자인 작업
+
+기획의 요구와 인수 조건이 정해지면 새 흐름이나 시안이 필요한 경우 `work: {"D1":"design","F1":"ui"}`처럼 디자인과 구현을 나눈다. `next: design`으로 디자이너가 [공통 디자인 스킬](../../jarvis-ui-design/SKILL.md)을 사용해 상태별 명세를 작성한다. Architect는 기술 계약을 맡는다. 공용 컴포넌트·색상 토큰·상태별 입력과 명세 경로를 프론트와 QA에게 준다. 디자인과 구현의 담당자 ID, 근거 파일, 검증 조건을 각각 저장한다. 기존 시안을 그대로 구현하면 `ui` 담당자가 디자이너 자문만 받는다.
 
 ## 문서 작업
 
@@ -52,7 +60,7 @@
 | 실패 원인 | 재배정과 후속 작업 |
 |---|---|
 | `requirement` | 기획이 요구 충돌을 해소하면 영향받는 설계와 구현을 갱신한다. 사용자 결정이 필요하면 해당 항목을 보류한다. |
-| `design` | 설계가 계약과 작업을 갱신하고 개발이 반영한다. |
+| `design` | 디자인 작업의 시안 오류는 담당 디자이너, 기술 계약 오류는 Architect에게 돌려보낸다. 시안과 다른 구현은 프론트 작업 ID의 `implementation`이다. |
 | `implementation` | `required`로 찾은 작업 ID의 `owners` 직군이 재현하고 수정한다. 직군 기록이 없는 이전 작업은 기존 `developer`로 돌아간다. |
 | `test` | QA가 하네스나 테스트 입력을 교정한다. 원래 기대값 변경은 기획의 판단이 필요하다. |
 | `unknown` 또는 `not_run` | 근거가 부족하거나 실행할 수 없는 항목은 차단 사유와 재개 조건을 남긴다. |

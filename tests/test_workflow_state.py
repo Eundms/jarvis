@@ -9,13 +9,15 @@ import unittest
 from jarvis import install
 
 
-class WorkflowStateTests(unittest.TestCase):
+class InstalledWorkflow(unittest.TestCase):
+    flow = "issue"
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
-        install(Path(__file__).resolve().parents[1], self.root, "issue")
+        install(Path(__file__).resolve().parents[1], self.root, self.flow)
         self.file = self.root / "worker.js"
         self.file.write_text("first")
         self.handoff = {"flow": "issue", "goal": "notification", "mode": "change",
@@ -48,6 +50,167 @@ class WorkflowStateTests(unittest.TestCase):
                          lesson="compare query", regression="test two dates")
         return {"version": state["version"], "agent": agent, "checks": [check]}
 
+
+class ActivityTests(InstalledWorkflow):
+    flow = "maintenance"
+
+    def setUp(self):
+        super().setUp()
+        self.change = dict(self.handoff, flow="maintenance", work={"R": "service", "P": "service"},
+                           activities={"R": "refactor", "P": "performance"}, next="baseline",
+                           required={}, developers=[], handoff="Compare repeatable results")
+        self.before = {
+            "R": {"behavior": "same fee", "problem": "duplicate rules",
+                  "goal": "one rule", "evidence": "fee tests"},
+            "P": {"behavior": "same labels", "metric": "reads", "unit": "count", "value": 60,
+                  "direction": "lower", "target": 3, "conditions": "fixed batch", "evidence": "counter"},
+        }
+
+    def checks(self, state, actor="qa"):
+        results = []
+        for key in state["required"]:
+            baseline = state.get("baselines", {}).get(state["required"][key], {})
+            field = "goal" if key.endswith("/structure") else "behavior"
+            value = baseline.get(field, "verified")
+            results.append(dict(id=key, status="pass", evidence="independent confirmation",
+                                expected=value, actual=value))
+        return dict(version=state["version"], agent=actor, checks=results)
+
+    def reviewed(self):
+        self.submit("save", 0, dict(self.change, baselines=self.before))
+        self.file.write_text("refactored")
+        saved = self.submit("save", 1, dict(self.change, next="review", assignees={"R": "be", "P": "be"}))
+        self.submit("review", 2, self.checks(saved, "be"), reject=True)
+        return self.submit("review", 2, self.checks(saved, "reviewer"))
+
+    def test_same_owner_has_distinct_skills_and_immutable_baselines(self):
+        self.submit("save", 0, dict(self.change, next="developer"), reject=True)
+        self.submit("save", 0, dict(self.change, baselines={"R": self.before["R"]}), reject=True)
+        state = self.submit("save", 0, dict(self.change, baselines=self.before))
+        self.assertEqual(state["owners"], {"R": "backend", "P": "backend"})
+        self.assertEqual(state["team"], {"lead": "backend", "advisors": ["performance"]})
+        self.assertIn("jarvis-refactor", state["skills"]["R"])
+        self.assertEqual(state["skills"]["P"].count("jarvis-benchmark"), 2)
+        self.assertEqual(set(state["required"]), {"R/behavior", "R/structure", "P/behavior", "P/measurement"})
+        self.submit("save", 1, dict(self.change, activities={"P": "debt"}), reject=True)
+        self.submit("save", 1, dict(self.change, baselines={"P": dict(self.before["P"], value=100)}), reject=True)
+        self.submit("save", 1, dict(self.change, required={"P/measurement": "R"}), reject=True)
+        self.assertEqual(self.cli("resume", "job", agent=".claude")["baselines"]["P"]["value"], 60)
+
+    def test_qa_rejects_false_pass_and_keeps_verified_measurement(self):
+        state = self.reviewed()
+        report = self.checks(state)
+        checks = {check["id"]: check for check in report["checks"]}
+        measure = checks["P/measurement"]
+        sample = dict(metric="reads", unit="count", conditions="fixed batch", value=3)
+        measure.update(expected="at most 3", actual="3")
+        self.submit("qa", 3, report, reject=True)
+        for invalid in (dict(value=4), dict(value=60), dict(value=True), dict(value=-1),
+                        dict(value=float("nan")), dict(unit="ms"), dict(conditions="warm cache")):
+            measure["sample"] = dict(sample, **invalid)
+            self.submit("qa", 3, report, reject=True)
+        measure["sample"] = sample
+        for key, bad in (("R/behavior", "changed fee"), ("R/structure", "duplicate rules")):
+            saved = checks[key]["actual"]
+            checks[key]["actual"] = bad
+            self.submit("qa", 3, report, reject=True)
+            checks[key]["actual"] = saved
+        done = self.submit("qa", 3, report, agent=".claude")
+        self.assertEqual(done["next"], "done")
+        self.assertEqual(done["measurements"], {"P": 3})
+        self.assertEqual(done["baselines"]["P"]["value"], 60)
+
+    def test_throughput_must_increase_and_missing_results_block_completion(self):
+        self.before["P"].update(metric="throughput", unit="items/s", direction="higher",
+                                target=100, value=50)
+        state = self.reviewed()
+        report = self.checks(state)
+        measurement = next(c for c in report["checks"] if c["id"] == "P/measurement")
+        measurement.update(sample=dict(metric="throughput", unit="items/s",
+                                       conditions="fixed batch", value=99))
+        self.submit("qa", 3, report, reject=True)
+        measurement["sample"]["value"] = 100
+        behavior = next(c for c in report["checks"] if c["id"] == "R/behavior")
+        behavior.update(status="not_run", evidence="baseline runner unavailable")
+        state = self.submit("qa", 3, report)
+        self.assertEqual(state["next"], "blocked")
+        self.assertEqual(state["measurements"], {"P": 100})
+
+    def test_qa_failed_measurement_returns_only_that_task_and_pins_first_result(self):
+        state = self.reviewed()
+        report = self.checks(state)
+        measurement = next(c for c in report["checks"] if c["id"] == "P/measurement")
+        measurement.update(status="fail", cause="implementation", actual="60 calls",
+                           lesson="cache misses", regression="repeat absent keys")
+        failed = self.submit("qa", 3, report)
+        self.assertEqual(failed["decision"]["assignments"],
+                         [dict(task="P", role="backend", agent="be", ids=["P/measurement"])])
+        retry = dict(self.change, next="developer")
+        del retry["work"], retry["activities"]
+        resumed = self.submit("save", 4, retry)
+        self.assertEqual(resumed["baselines"], state["baselines"])
+        self.assertEqual(resumed["skills"], state["skills"])
+
+    def test_lead_only_for_cross_module_or_debt_and_no_write_on_analysis(self):
+        task = dict(self.change, work={"T": "web"}, activities={"T": "refactor"}, mode="verify", next="consult")
+        state = self.submit("save", 0, task)
+        self.assertEqual(state["team"], {"lead": "frontend", "advisors": []})
+        state = self.submit("save", 1, dict(task, signals=["cross-module"]))
+        self.assertEqual(state["team"]["lead"], "tech-lead")
+        self.submit("save", 2, dict(task, next="developer"), reject=True)
+        for activity, suffix, role in (("debt", "debt", "tech-lead"), ("security", "protection", "security")):
+            saved = self.cli("save", activity, "--rev", "0", data=dict(task, activities={"T": activity}))
+            self.assertIn("T/" + suffix, saved["required"])
+            self.assertIn(role, [saved["team"]["lead"], *saved["team"]["advisors"]])
+
+    def test_rejects_invalid_role_activity_combinations(self):
+        for values in (dict(activities={}), dict(activities={"R": "performance", "P": "feature"}),
+                       dict(activities={"U": "debt"}), dict(work={"R": "readme"}, activities={"R": "refactor"})):
+            self.submit("save", 0, dict(self.change, next="consult", **values), reject=True)
+
+    def test_catalog_resolves_shared_skills_in_both_installations(self):
+        for client in (".agents", ".claude"):
+            catalog = self.cli(script="team", agent=client)
+            for role in ("frontend", "backend"):
+                self.assertTrue({"feature", "fix", "refactor", "performance"}.issubset(catalog[role]))
+            for capabilities in catalog.values():
+                for workflow in capabilities.values():
+                    for skill in workflow:
+                        self.assertTrue((self.root / client / "skills" / skill / "SKILL.md").is_file(), skill)
+
+
+class DesignerTests(InstalledWorkflow):
+    flow = "design"
+
+    def test_designer_handoff_and_frontend_rework_stay_separate(self):
+        task = dict(self.handoff, flow="feature", work={"D": "design", "FE": "ui"},
+                    assignees={"D": "designer-1", "FE": "web-1"}, developers=[])
+        state = self.submit("save", 0, task)
+        self.assertEqual(state["team"]["advisors"], [])
+        self.assertEqual(state["owners"], {"D": "designer", "FE": "frontend"})
+        self.assertEqual(state["activities"], {"D": "design", "FE": "feature"})
+        report = self.report(state, "reviewer", fail=True)
+        for suffix in ("states", "system"):
+            report["checks"].append(dict(report["checks"][0], id="D/" + suffix, cause="design"))
+        result = self.submit("review", 1, report)
+        self.assertEqual(result["decision"]["assignments"], [
+            dict(task="FE", role="frontend", agent="web-1", ids=["A"]),
+            dict(task="D", role="designer", agent="designer-1", ids=["D/states", "D/system"])])
+
+    def test_design_only_has_no_implementation_stage_and_requires_its_own_checks(self):
+        task = dict(self.handoff, flow="design", work={"D": "design"}, next="design",
+                    required={}, developers=[])
+        self.submit("save", 0, dict(task, next="developer"), reject=True)
+        self.submit("save", 0, dict(task, mode="verify"), reject=True)
+        self.submit("save", 0, dict(task, work={"D": "ui"}), reject=True)
+        saved = self.submit("save", 0, task)
+        self.assertEqual(saved["team"]["lead"], "designer")
+        self.assertEqual(saved["required"], {"D/states": "D", "D/system": "D"})
+        self.assertIn("jarvis-ui-design", saved["skills"]["D"])
+        self.assertFalse((self.root / ".agents/skills/jarvis-feature-workflow").exists())
+
+
+class WorkflowStateTests(InstalledWorkflow):
     def test_review_reassignment_resume_and_recall(self):
         saved = self.submit("save", 0, self.handoff)
         self.submit("qa", 1, self.report(saved, "qa"), reject=True)
@@ -98,7 +261,7 @@ class WorkflowStateTests(unittest.TestCase):
                     required={"A": "W2"}, signals=["access", "database", "access"])
         state = self.submit("save", 0, task)
         self.assertEqual(state["owners"], {"W1": "frontend", "W2": "backend", "W3": "dba"})
-        self.assertEqual(state["team"], {"lead": "planner", "advisors": ["security", "ux"]})
+        self.assertEqual(state["team"], {"lead": "planner", "advisors": ["designer", "security"]})
         self.submit("review", 1, self.report(state, "data-1"), reject=True)
         failed = self.submit("review", 1, self.report(state, "reviewer", fail=True), agent=".claude")
         self.assertEqual(failed["decision"]["assignments"],

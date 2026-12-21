@@ -37,7 +37,8 @@ python3 -B "$M" qa LOCAL-1 qa.json --rev 2
 
 새 작업은 `--rev 0`, 이후에는 **직전 응답의 rev**를 사용한다. 충돌 시 `resume`으로 다른 실행의 결과를 읽는다. 위 명령은 첫 인계가 리뷰이고 재배정 없이 통과한 예다. `save`의 출력이 검증용 작업 입력이다. `attempt`는 리뷰와 QA를 합산해 재배정 시 자동 증가한다.
 
-- `next`는 다음 담당 단계(`planner`, `architect`, `reproduce`, `diagnose`, `consult`, `developer`, `document`)나 `blocked`, 요청한 지점까지 끝낸 `stopped`로 저장한다. 검토 전에 필수 조건과 담당 작업 ID를 확정한다.
+- `next`는 다음 담당 단계(`planner`, `architect`, `reproduce`, `diagnose`, `consult`, `baseline`, `design`, `developer`, `document`)나 `blocked`, 요청한 지점까지 끝낸 `stopped`로 저장한다. 검토 전에 필수 조건과 담당 작업 ID를 확정한다.
+- [업무별 인계](../jarvis-workflow/references/activities.md)에서 `activities`와 `baselines`를 확인한다. 리팩터링·부채·성능은 변경 전 `baseline`을 저장하고 디자인 산출물 작성은 `design`으로 시작한다. 저장 응답의 `skills`, 자동 조건을 포함한 `required`와 기준값을 전달한다. 재시도 때도 최초 기준을 쓴다. QA 후 `verified`, `findings`와 성능 통과 수치 `measurements`를 확인한다.
 - [문서 작업](../jarvis-workflow/references/dispatch.md#문서-작업)은 `work`에 `"DOC-1":"readme"`처럼 지정한다. 작성·갱신은 `next: document`, 읽기 전용 검토는 `next: consult`다. 리뷰·QA 전에 각 문서 작업 ID에 필수 조건을 연결한다. 문서 작업을 포함한 QA 결과는 `resume`의 `verified`에 통과 근거를, `findings`에 미통과 근거를 남긴다.
 - 작업을 나누는 즉시 [직군 배정표](../jarvis-workflow/references/dispatch.md#직군-배정)에 따라 `work`와 필요시 `signals`를 지정한다. 이후 생략하면 저장된 배정을 재사용한다. `required`는 매번 기존 ID 연결을 유지한다. 응답에서 `team`, `owners`를 확인한다.
 - 실제 호출 후 `assignees`에 작업 ID별 담당 에이전트 ID를 기록한다. 담당자가 바뀌면 해당 항목만 갱신한다. 이전 담당자까지 변경 모드에서는 `developers`, 검증 전용에서는 `analysts`에 자동 포함된다. 추가 작성자·진단자는 각 목록에 따로 기록한다.

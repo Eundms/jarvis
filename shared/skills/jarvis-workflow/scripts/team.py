@@ -1,9 +1,13 @@
 """Resolve scoped tasks and observed signals into Jarvis role assignments."""
+import json
+
+from activities import CAPABILITIES, select, steps
 
 # The coordinator interprets the request. The registry never guesses from filenames
 # or ticket prefixes, and never grants access to a live environment.
 DOMAINS = {
-    "ui": ("frontend", "ux"),
+    "ui": ("frontend", "designer"),
+    "design": ("designer",),
     "web": ("frontend",),
     "api": ("backend",),
     "service": ("backend",),
@@ -17,7 +21,8 @@ DOMAINS = {
     "readme": ("documentation",),
 }
 SIGNALS = {
-    "user-flow": "ux",
+    "user-flow": "designer",
+    "cross-module": "tech-lead",
     "contract": "architect",
     "requirements": "planner",
     "browser": "frontend",
@@ -34,7 +39,7 @@ SIGNALS = {
 DIAGNOSTICS = {"health", "db-health"}
 IMPLEMENTERS = {roles[0] for domain, roles in DOMAINS.items() if domain not in DIAGNOSTICS}
 LEADS = {"sre": "sre", "feature": "planner", "issue": "qa", "infra": "architect",
-         "docs": "documentation"}
+         "docs": "documentation", "design": "designer", "maintenance": "tech-lead"}
 
 
 def validate_owners(owners, required, mode):
@@ -57,8 +62,8 @@ def assign(data, previous, required):
     signals = data.get("signals", old.get("signals", []))
     if flow == "sre" and mode != "verify":
         raise ValueError("운영 진단은 verify 전용입니다.")
-    if "work" not in data and "work" not in old and flow not in ("sre", "docs"):
-        if signals or "owners" in data or "assignees" in data:
+    if "work" not in data and "work" not in old and flow not in ("sre", "docs", "maintenance", "design"):
+        if signals or "owners" in data or "assignees" in data or "activities" in data:
             raise ValueError("직군 배정에는 work가 필요합니다.")
         return {}  # Legacy handoffs and early planning before work is scoped.
     if (not isinstance(work, dict) or not work or
@@ -71,6 +76,8 @@ def assign(data, previous, required):
         raise ValueError("운영 진단과 변경 작업을 분리하세요.")
     if flow == "docs" and set(work.values()) != {"readme"}:
         raise ValueError("문서화 플로우에서는 README 작업만 배정하세요.")
+    if flow == "design" and set(work.values()) != {"design"}:
+        raise ValueError("디자인 전용 플로우에는 design 작업만 배정하세요.")
     if any(work.get(k) != v for k, v in old.get("work", {}).items()):
         raise ValueError("이전 작업 영역을 유지하고 추가 범위는 새 작업 ID로 지정하세요.")
     owners = {task: DOMAINS[domain][0] for task, domain in work.items()}
@@ -83,7 +90,16 @@ def assign(data, previous, required):
     advisors = {SIGNALS[s] for s in signals}
     for domain in work.values():
         advisors.update(DOMAINS[domain][1:])
+    activities = select(data, old, owners, advisors)
     lead = LEADS.get(flow)
+    if flow == "maintenance" and lead not in advisors:
+        lead = next(owners[key] for key in work if work[key] != "readme")
     advisors.difference_update({lead, *owners.values()})
     return {"work": work, "signals": sorted(set(signals)), "owners": owners, "assignees": assignees,
+            "activities": activities, "skills": {k: steps(v) for k, v in activities.items()},
             "team": {"lead": lead, "advisors": sorted(advisors)}}
+
+
+if __name__ == "__main__":
+    print(json.dumps({role: {name: steps(name) for name in sorted(names)}
+                      for role, names in CAPABILITIES.items()}, indent=2))

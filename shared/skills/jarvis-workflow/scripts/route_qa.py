@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
+from activities import check_result, scenarios
 from team import validate_assignees, validate_owners
 
 
@@ -32,6 +33,9 @@ def route(task, report):
     ):
         raise ValueError("required에 필수 시나리오와 담당 작업 ID를 지정하세요.")
 
+    gates = scenarios(task.get("activities", {}))
+    if any(required.get(key) != owner for key, owner in gates.items()):
+        raise ValueError("업무별 필수 검증 조건이 누락됐습니다.")
     owners = task.get("owners", {})
     if "owners" in task:
         validate_owners(owners, required, mode)
@@ -59,6 +63,8 @@ def route(task, report):
         if not has_text(check.get("expected")) or not has_text(check.get("actual")):
             raise ValueError(f"{key} 기대값과 관찰값이 필요합니다.")
         if status == "pass":
+            if task.get("next") != "review":
+                check_result(task, check)
             continue
         cause = check.get("cause")
         if not has_text(cause) or cause not in (*OWNERS, "unknown"):
@@ -69,7 +75,7 @@ def route(task, report):
             blocked[key] = "retry_limit"
         else:
             role = OWNERS[cause]
-            if cause == "implementation":
+            if cause == "implementation" or (cause == "design" and owners.get(required[key]) == "designer"):
                 role = owners.get(required[key], role)
             assignments.setdefault((required[key], role), []).append(key)
 

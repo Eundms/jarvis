@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 
+from activities import baselines, scenarios
 from project import database, digest, git, local_file
 from route_qa import has_text, read_object, route
 from team import assign
@@ -39,27 +40,38 @@ def checkpoint(data, previous):
         raise ValueError("작업의 플로우나 수정 권한을 바꿀 수 없습니다.")
     stage = data["next"]
     if stage not in ("planner", "architect", "developer", "reproduce", "diagnose", "consult",
-                     "document", "review", "qa", "blocked", "stopped"):
+                     "baseline", "design", "document", "review", "qa", "blocked", "stopped"):
         raise ValueError("알 수 없는 다음 단계입니다.")
     if data["flow"] == "sre" and stage not in ("diagnose", "consult", "qa", "blocked", "stopped"):
         raise ValueError("운영 진단 단계만 사용할 수 있습니다.")
     if data["flow"] == "docs" and stage not in ("consult", "document", "review", "qa", "blocked", "stopped"):
         raise ValueError("문서화 단계만 사용할 수 있습니다.")
+    if data["flow"] == "design" and stage not in ("consult", "design", "review", "qa", "blocked", "stopped"):
+        raise ValueError("디자인 전용 플로우에서 제품 구현을 시작할 수 없습니다.")
     if stage == "diagnose" and data["flow"] != "sre":
         raise ValueError("diagnose 단계는 sre 플로우에서 사용합니다.")
     if data["mode"] == "change" and stage == "qa":
         raise ValueError("수정본은 독립 리뷰 통과 후 QA에 전달됩니다.")
-    if data["mode"] == "verify" and stage in ("developer", "document", "review"):
+    if data["mode"] == "verify" and stage in ("developer", "design", "document", "review"):
         raise ValueError("검증 전용 작업입니다.")
     required = data.get("required", {})
     if not isinstance(required, dict) or not all(has_text(k) and has_text(v)
                                                  for k, v in required.items()):
         raise ValueError("required에 인수 조건 ID와 담당 작업 ID가 필요합니다.")
+    assignment = assign(data, previous, required)
+    activities = assignment.get("activities", {})
+    if stage == "design" and "design" not in activities.values():
+        raise ValueError("디자이너에게 배정한 design 작업이 필요합니다.")
+    gates = scenarios(activities)
+    if any(required.get(key, owner) != owner for key, owner in gates.items()):
+        raise ValueError("업무별 자동 검증 조건의 담당 작업을 변경할 수 없습니다.")
+    required = {**required, **gates}
+    if gates and stage in ("review", "qa") and activities.keys() - required.values():
+        raise ValueError("혼합 작업의 각 담당 작업 ID에 검증 조건이 필요합니다.")
     if stage in ("review", "qa") and not required:
         raise ValueError("검증할 인수 조건을 지정하세요.")
     if previous and any(required.get(k) != v for k, v in previous["required"].items()):
         raise ValueError("재개할 때 기존 필수 시나리오와 작업 ID를 유지하세요.")
-    assignment = assign(data, previous, required)
     readmes = {key for key, domain in assignment.get("work", {}).items() if domain == "readme"}
     if stage == "document" and not readmes:
         raise ValueError("문서 작성에는 readme 영역의 작업 ID가 필요합니다.")
@@ -86,10 +98,12 @@ def checkpoint(data, previous):
         analysts = sorted(set(analysts).union(assigned))
     if data["flow"] == "sre" and stage == "qa" and not analysts:
         raise ValueError("독립 검증 전에 진단 담당자의 ID를 기록하세요.")
+    current = version(paths)
+    baseline = baselines(data, previous or {}, activities, current)
     return {"flow": data["flow"], "goal": data["goal"], "mode": data["mode"],
             "paths": paths, "next": stage, "required": required, "developers": developers,
             **assignment, "analysts": analysts,
-            "handoff": data["handoff"], "version": version(paths),
+            "handoff": data["handoff"], "version": current, "baselines": baseline,
             "attempt": previous["attempt"] if previous else 1}
 
 
@@ -114,9 +128,18 @@ def record(db, job, state, stage, report):
                          for check in report["checks"] if check["status"] != "pass"]
     if state["flow"] == "sre":
         state["diagnosis"] = state["handoff"]
-    if stage == "qa" and (state["flow"] == "sre" or "readme" in state.get("work", {}).values()):
+    if stage == "qa" and (state["flow"] == "sre" or "readme" in state.get("work", {}).values()
+                          or scenarios(state.get("activities", {}))):
         state["verified"] = {check["id"]: check["evidence"] for check in report["checks"]
                              if check["status"] == "pass"}
+        measurements = {}
+        for check in report["checks"]:
+            key = state["required"][check["id"]]
+            if (state.get("activities", {}).get(key) == "performance" and
+                    check["id"] == f"{key}/measurement" and check["status"] == "pass"):
+                measurements[key] = check["sample"]["value"]
+        if measurements:
+            state["measurements"] = measurements
     state["decision"] = result
     state["last_agent"] = actor
     state["last_stage"] = stage

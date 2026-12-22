@@ -2,7 +2,9 @@
 import json
 from pathlib import Path
 import re
+import subprocess
 
+import workspace
 from project import digest, local_file
 
 
@@ -23,12 +25,10 @@ def strings(value):
     return isinstance(value, list) and all(isinstance(s, str) and s.strip() for s in value)
 
 
-def read_index():
-    if not Path(INDEX).exists() and not Path(INDEX).is_symlink():
-        return {}
-    records = json.loads(local_file(INDEX).read_text(encoding="utf-8"), object_pairs_hook=unique)
+def read_member(base, index):
+    records = json.loads(index.read_text(encoding="utf-8"), object_pairs_hook=unique)
     if not isinstance(records, dict) or not records:
-        raise ValueError(f"{INDEX}에 기준 ID별 문서를 등록하세요.")
+        raise ValueError(f"{index}에 기준 ID별 문서를 등록하세요.")
     for key, entry in records.items():
         if not re.fullmatch(r"[\w.-]+", key) or not isinstance(entry, dict):
             raise ValueError(f"기준 ID와 문서 형식을 확인하세요: {key}")
@@ -41,19 +41,46 @@ def read_index():
             raise ValueError(f"{key}의 확정 근거(basis)가 필요합니다.")
         path = entry.get("path")
         if (not isinstance(path, str) or Path(path).suffix.lower() not in (".md", ".mdx", ".rst")
-                or not local_file(path).is_file()):
+                or not local_file(base / path).is_file()):
             raise ValueError(f"{key}의 프로젝트 내 기준 문서를 찾을 수 없습니다.")
         if not strings(entry.get("scope", [])) or not strings(entry.get("uses", [])):
             raise ValueError(f"{key}의 scope와 uses는 문자열 목록입니다.")
         for scope in entry.get("scope", []):
-            local_file(scope)
+            local_file(base / scope)
     for key, entry in records.items():
         for ref in entry.get("uses", []):
             if ref not in records or ref == key:
                 raise ValueError(f"{key}에서 잘못된 기준을 참조합니다: {ref}")
             if entry["status"] == "approved" and records[ref]["status"] != "approved":
                 raise ValueError(f"{key}의 참조 {ref}가 확정되지 않았습니다.")
-    return records
+    if base == Path("."):
+        return records
+    # Resolve uses locally before qualifying IDs, so an index cannot name a sibling's rule.
+    return {f"{base}:{key}": {**entry, "path": str(base / entry["path"]),
+                              "scope": [str(base / scope) for scope in entry.get("scope", [])],
+                              "uses": [f"{base}:{ref}" for ref in entry.get("uses", [])]}
+            for key, entry in records.items()}
+
+
+def scoped_indexes(paths=None):
+    """Read all members for context, but only the job's members for its version."""
+    space = workspace.current()
+    bases = space.members.values() if space else ["."]
+    selected = {Path(path).parts[0] for path in paths} if space and paths is not None else None
+    records, indexes = {}, set()
+    for member in bases:
+        if selected is not None and member not in selected:
+            continue
+        base = Path(member)
+        index = local_file(base / INDEX)
+        if index.exists():
+            records.update(read_member(base, index))
+            indexes.add(str(index))
+    return records, indexes
+
+
+def read_index():
+    return scoped_indexes()[0]
 
 
 def resolve(records, keys):
@@ -88,7 +115,7 @@ def matching(records, paths, status="approved"):
 
 def preview(paths):
     """Inspect the same rules as a single-task handoff without saving a job."""
-    records = read_index()
+    records, _ = scoped_indexes(paths)
     if not records:
         raise ValueError(f"등록된 기준이 없습니다. {INDEX}를 확인하세요.")
     result = {}
@@ -105,7 +132,7 @@ def bind(data, old, assignment, paths):
     """Attach matched rules and retain bindings and document hashes on every handoff."""
     if data["flow"] == "standards":
         if data["next"] in ("review", "qa"):
-            records = read_index()
+            records, indexes = scoped_indexes(paths)
             if data["mode"] == "verify" and not records:
                 return {}  # Existing documents can be audited before adoption.
             if not records:
@@ -115,7 +142,7 @@ def bind(data, old, assignment, paths):
                 raise ValueError("기획 작업에는 화면 또는 기능 문서가 필요합니다.")
             if "design-system" in assignment["work"].values() and "system" not in kinds:
                 raise ValueError("디자인 시스템의 근거 문서를 등록하세요.")
-            paths.add(INDEX)
+            paths.update(indexes)
             paths.update(item["path"] for item in records.values())
         return {}
     tasks = {k for k, domain in assignment.get("work", {}).items() if domain in PRODUCT_WORK}
@@ -126,7 +153,7 @@ def bind(data, old, assignment, paths):
         raise ValueError("bindings에 작업 ID와 기준 ID 목록을 지정하세요.")
     if not tasks and (assignment or data["flow"] not in ("issue", "feature")):
         return {}
-    records = read_index()
+    records, indexes = scoped_indexes(paths)
     if not records and not previous and not incoming:
         return {}
     bindings = {k: resolve(records, ids) for k, ids in {**previous, **incoming}.items()}
@@ -148,8 +175,7 @@ def bind(data, old, assignment, paths):
     for key, record in old.get("standards", {}).items():
         if refs.get(key) != record:
             raise ValueError(f"{key} 기준이 바뀌었습니다. 변경 근거를 확인하고 새 작업으로 검증하세요.")
-    if records:
-        paths.add(INDEX)
+    paths.update(indexes)
     paths.update(ref["path"] for ref in refs.values())
     return {"bindings": bindings, "standards": refs}
 
@@ -166,6 +192,8 @@ if __name__ == "__main__":
     parser.add_argument("paths", nargs="+", help="기준을 조회할 프로젝트 상대 경로")
     args = parser.parse_args()
     try:
-        print(json.dumps(preview(args.paths), ensure_ascii=False, indent=2))
-    except (ValueError, OSError) as error:
+        space = workspace.enter()
+        paths = [space.path(name) for name in args.paths] if space else args.paths
+        print(json.dumps(preview(paths), ensure_ascii=False, indent=2))
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
+import workspace
 
 from activities import scenarios, validate_candidate
 from memory import version
@@ -40,7 +42,7 @@ def require_text(obj, *names):
 def stale(state):
     try:
         return version(state["paths"], state["candidate"]) != state["version"]
-    except (ValueError, OSError):
+    except (ValueError, OSError, subprocess.CalledProcessError):
         # A moved input must not prevent recording a failure or recovery.
         return True
 
@@ -219,9 +221,12 @@ def main():
             cmd.add_argument("--rev", type=int, required=True)
     try:
         args = parser.parse_args()
+        if hasattr(args, "file"):
+            args.file = args.file.resolve()
+        workspace.enter()
         with database() as db:
             result = execute(db, args)
-    except (OSError, ValueError, sqlite3.Error) as exc:
+    except (OSError, ValueError, sqlite3.Error, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=False))
 

@@ -1,6 +1,6 @@
 # Jarvis 개발·운영 워크플로
 
-Codex에서는 `$jarvis-workflow <요청>`, Claude Code에서는 `/jarvis-workflow <요청>`으로 시작한다. 조율자가 플로우를 선택하고 필요한 역할에 작업을 배정한다. 요청한 단계까지 실행한 뒤 검증 결과와 재작업 내역을 보고한다. [통합 진입점](shared/skills/jarvis-workflow/SKILL.md)
+Codex에서는 `$jarvis-workflow <요청>`, Claude Code에서는 `/jarvis-workflow <요청>`으로 시작한다. 조율자가 플로우를 선택하고 필요한 역할에 작업을 배정한다. 요청한 단계까지 실행한 뒤 검증 결과와 재작업 내역을 보고한다. [통합 진입점](shared/skills/jarvis-workflow/SKILL.md) · [통합 워크스페이스](#통합-워크스페이스)
 
 ## 요청을 어떻게 나눌까?
 
@@ -53,6 +53,66 @@ flowchart TD
 ```
 
 같은 담당자에게 여러 작업을 묶을 때 `./jarvis brief LOCAL-1 FE-1 /path/to/project`로 해당 담당 작업의 인계만 조회한다. 두 ID는 실제 저장된 작업과 담당 작업 ID로 바꾼다. 리뷰와 QA는 전체 조건을 사용한다. 기존 설치는 `./jarvis update /path/to/project`로 갱신한다.
+
+## 통합 워크스페이스
+
+**이미 연결한 vvue에서는 상위 폴더 `~/vvue`를 열고 한 번만 요청한다.** [처음 연결하는 경우](#처음-연결하기)에는 아래 설치 절차부터 진행한다.
+
+```text
+$jarvis-workflow 추억 목록에 날짜 필터를 추가해줘. 프론트와 API를 함께 수정하고 GitOps는 영향만 확인해줘. 배포는 하지 마.
+```
+
+조율자가 하나의 작업 ID로 담당자를 나누고, 여러 저장소에 걸친 변경에는 통합 검증을 추가한다. 등록한 저장소만 참여하며 브랜치·커밋·Git 훅은 저장소별로 유지한다.
+
+### 다른 저장소에서 이어가기
+
+아래 셸 명령은 모두 **Jarvis 저장소 루트**에서 실행한다. `status`에서 미완료 작업의 `job` 값을 찾아 예시 ID `LOCAL-1`을 바꾼다.
+
+```sh
+root="$HOME/vvue"
+./jarvis status "$root"
+./jarvis resume LOCAL-1 "$root/vvue-be-refactoring"
+```
+
+`resume`은 인계 내용을 **조회**한다. 상위와 백엔드에서 같은 작업의 `rev`와 다음 단계 `next`가 일치한다. 실제로 이어가려면 백엔드 폴더를 열고 `$jarvis-workflow LOCAL-1 이어서 진행해줘`라고 요청한다. Claude Code에서는 첫 단어를 `/jarvis-workflow`로 바꾼다.
+
+| 조회 결과 | 다음 행동 |
+|---|---|
+| `stale: true` | 대상 저장소의 HEAD나 검증 파일이 바뀌었다. 변경 범위를 확인하고 새 버전으로 재검증한다. |
+| 저장 중 `rev` 충돌 | 다른 작업자가 먼저 저장했다. `resume`으로 최신 인계를 읽고 차이를 반영한다. |
+| `legacy: true` | 연결 전 기록은 `폴더명:작업ID`로 원본 DB에서 읽기만 한다. 후속 작업은 새 ID로 시작한다. |
+
+### 처음 연결하기
+
+Git을 초기화하지 않은 상위 폴더 바로 아래에 독립된 Git 저장소가 두 개 이상 있어야 한다. 검증 버전에 각 대상 저장소의 HEAD를 포함하므로 첫 작업을 저장하기 전에 해당 저장소에 커밋이 하나 이상 있는지 확인한다. 아래 예시는 상위와 세 저장소에 같은 버전의 Jarvis를 설치한다. 기존 설치는 `update`로 갱신한다.
+
+```sh
+root="$HOME/vvue"
+for dir in "$root" "$root/vvue-fe-refactoring" "$root/vvue-be-refactoring" "$root/k8s-gitops"; do
+  if [ -f "$dir/.jarvis/installed.json" ]; then
+    ./jarvis update "$dir"
+  else
+    ./jarvis init "$dir"
+  fi
+  ./jarvis doctor "$dir"
+done
+```
+
+각 폴더에서 `설치 확인 완료`를 확인하고 `.jarvis/config.json`의 [티켓 설정](docs/setup.md#티켓-설정)을 일치시킨다. 모두 새로 설치했다면 기본값 `local`로 연결할 수 있다. Jira를 사용한다면 상위와 모든 저장소에서 같은 `site_url`과 `project_key`를 지정한다. 인증 정보는 넣지 않는다.
+
+```sh
+root="$HOME/vvue"
+./jarvis workspace "$root" \
+  --member frontend=vvue-fe-refactoring \
+  --member backend=vvue-be-refactoring \
+  --member gitops=k8s-gitops
+./jarvis status "$root"
+```
+
+`workspace`는 별칭과 폴더명의 연결을 출력한다. `status`는 공유 작업과 연결 전 기록을 함께 보여 주며, 기록이 없으면 `[]`를 출력한다. 상위에서 검증 파일을 지정할 때는 `vvue-fe-refactoring/README.md`처럼 실제 폴더명으로 시작한다.
+
+- **보관 범위** — [공유 상태](shared/skills/jarvis-memory/SKILL.md)는 상위 `.jarvis/state.sqlite3`에 저장한다. 작업 인계·리뷰·QA·배포 기록은 같은 컴퓨터에서만 공유한다. 설치 파일을 로컬에만 두려면 각 저장소의 `.git/info/exclude`에 `/.jarvis/workspace-member.json`과 설치한 스킬 파일 경로를 추가한다.
+- **연결 복구** — 상위 `.jarvis/workspace.json`, `.jarvis/workspace-id.json` 또는 저장소별 `.jarvis/workspace-member.json` 중 하나가 누락되면 기존 별칭과 폴더명으로 위 `workspace` 명령을 다시 실행한다. 분리하려면 작업을 멈추고 공용 DB와 상위 연결 파일을 함께 백업해 옮긴 뒤 각 저장소의 연결 파일을 해제한다.
 
 ## 처음 사용하기
 
@@ -195,12 +255,12 @@ flowchart TD
     L --> W
     W --> A["역할별 작업 배정"]
     W --> M["memory.py · 인계 저장과 재개"]
-    M --> DB[("체크아웃별 SQLite")]
+    M --> DB[("체크아웃 또는 통합 워크스페이스의 SQLite")]
     W --> E["deployment.py · 환경별 배포 기록"] --> DB
     M --> R["route_qa.py · 검증 결과 판정"]
 ```
 
-[설치기](jarvis.py)는 파일을 복사하면 종료한다. 이후 [조율자](shared/skills/jarvis-workflow/SKILL.md)가 [프로젝트 규칙](shared/skills/jarvis-context/SKILL.md)과 실패 이력을 확인한다. 같은 체크아웃에서는 두 클라이언트가 기록을 공유한다.
+[설치기](jarvis.py)는 파일을 복사하면 종료한다. 이후 [조율자](shared/skills/jarvis-workflow/SKILL.md)가 [프로젝트 규칙](shared/skills/jarvis-context/SKILL.md)과 실패 이력을 확인한다. 두 클라이언트는 같은 체크아웃에서 기록을 공유하며, [통합 워크스페이스](#통합-워크스페이스)에 연결하면 상위와 모든 멤버에서 같은 작업을 이어간다.
 
 ## 수정본이 QA에서 실패하면?
 

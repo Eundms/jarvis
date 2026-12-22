@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 
+import workspace
 from project import database, digest, git
 from route_qa import has_text, read_object
 from standards import read_index, used_by
@@ -18,19 +19,22 @@ MANIFESTS = {"package.json", "pyproject.toml", "pom.xml", "go.mod", "Cargo.toml"
              "build.gradle", "build.gradle.kts", "Chart.yaml", "Dockerfile", "Makefile"}
 
 
-def candidates():
+def candidates(space):
     # Spec Kit's local constitution may be intentionally excluded from Git.
-    yield Path(".specify/memory/constitution.md")
-    if Path(".git").exists():
-        names = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
-        for name in names.split(b"\0"):
-            if name:
-                yield Path(os.fsdecode(name))
-    else:
+    if not space and not Path(".git").exists():
+        yield Path(".specify/memory/constitution.md")
         for root, dirs, files in os.walk("."):
             dirs[:] = [d for d in dirs if d not in EXCLUDED]
             for name in files:
                 yield Path(root, name)
+        return
+    # A workspace root may contain other, unrelated projects. Never walk that root.
+    for member in space.members.values() if space else ["."]:
+        yield Path(member, ".specify/memory/constitution.md")
+        names = git("-C", member, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        for name in names.split(b"\0"):
+            if name:
+                yield Path(member, os.fsdecode(name))
 
 
 def categories(path):
@@ -87,7 +91,8 @@ def scan(db, notes):
     current = {}
     groups = {}
     scripts = {}
-    paths = set(candidates())
+    space = workspace.current()
+    paths = set(candidates(space))
     try:
         records = read_index()
         reference_info = {"standards": records, "used_by": used_by(records)}
@@ -100,7 +105,8 @@ def scan(db, notes):
         if (EXCLUDED.intersection(path.parts) or name.startswith(".env") or "secret" in name
                 or path.suffix.lower() in {".pem", ".p12", ".key", ".jks", ".der", ".pfx"}):
             continue
-        labels = list(categories(path))
+        # A repository called "api" does not make every file an API contract.
+        labels = list(categories(path.relative_to(path.parts[0]) if space else path))
         if not labels or not path.is_file() or path.resolve() != Path.cwd() / path:
             continue
         key = path.as_posix()
@@ -142,6 +148,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         notes = read_object(args.notes) if args.notes else {}
+        workspace.enter()
         with database() as db:
             result = scan(db, notes)
     except (ValueError, OSError, sqlite3.Error, subprocess.CalledProcessError) as error:

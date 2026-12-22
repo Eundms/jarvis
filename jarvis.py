@@ -196,6 +196,9 @@ def doctor(source, project):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    workspace = commands.add_parser("workspace", help="상위 폴더와 기존 Jarvis 설치본 연결")
+    workspace.add_argument("project", type=Path)
+    workspace.add_argument("--member", action="append", required=True, metavar="ROLE=FOLDER")
     for name in ("init", "update", "doctor", "list", "status", "resume", "plan", "brief", "refs", "install-hooks"):
         cmd = commands.add_parser(name)
         if name in ("resume", "brief"):
@@ -223,7 +226,11 @@ def main():
     if not project.is_dir():
         parser.error(f"프로젝트 디렉터리를 찾을 수 없습니다: {project}")
     try:
-        if args.command == "install-hooks":
+        if args.command == "workspace":
+            sys.path.insert(0, str(source / "shared/skills/jarvis-workflow/scripts"))
+            from workspace import link
+            print(json.dumps(link(project, args.member), ensure_ascii=False))
+        elif args.command == "install-hooks":
             from jarvis_gitleaks import install as install_hooks
             install_hooks(project, args.gitleaks, args.config, args.jira_reader, args.jira_rest)
         elif args.command in ("init", "update"):

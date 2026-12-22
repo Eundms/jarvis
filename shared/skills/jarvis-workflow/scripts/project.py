@@ -4,12 +4,17 @@ from pathlib import Path
 import sqlite3
 import subprocess
 
+import workspace
+
 
 def git(*args):
     return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL)
 
 
 def storage():
+    space = workspace.current()
+    if space:
+        return space.root / ".jarvis"
     try:
         root = Path(git("rev-parse", "--show-toplevel").decode().strip())
     except (FileNotFoundError, subprocess.CalledProcessError):
@@ -24,14 +29,25 @@ def storage():
 def database():
     directory = storage()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    db = sqlite3.connect(directory / "state.sqlite3", timeout=10)
+    path = directory / "state.sqlite3"
+    if path.is_symlink():
+        raise ValueError("작업 DB에 심볼릭 링크를 사용할 수 없습니다.")
+    if not path.exists():
+        try:
+            path.touch(mode=0o600, exist_ok=False)
+        except FileExistsError:
+            if path.is_symlink():
+                raise ValueError("작업 DB 경로가 변경됐습니다.")
+    db = sqlite3.connect(path, timeout=10)
     db.row_factory = sqlite3.Row
     return db
 
 
 def local_file(name):
     path = Path(name)
-    if (not path.parts or path.is_absolute() or ".." in path.parts or ".git" in path.parts
+    parts = {p.casefold() for p in path.parts}
+    if (not path.parts or path.is_absolute() or parts.intersection({"..", ".git"})
+            or (".jarvis" in parts and Path(workspace.ROOT).is_file())
             or path.resolve() != Path.cwd() / path):
         raise ValueError(f"프로젝트 안의 일반 파일 경로가 필요합니다: {name}")
     return path

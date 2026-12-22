@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sqlite3
 import subprocess
+import workspace
 
 from activities import baselines, scenarios, validate_candidate
 from adaptive import adapt, brief
@@ -14,14 +15,18 @@ from standards import bind, checks as reference_checks
 from team import LEADS, assign
 
 
-def version(paths, candidate=None):
-    try:
-        head = git("rev-parse", "--verify", "HEAD").decode().strip()
-    except (FileNotFoundError, subprocess.CalledProcessError):
-        head = None
+def version(paths, candidate=None, *, legacy=None):
+    space = workspace.current()
+    if space and not legacy:
+        head = space.heads(paths)
+    else:
+        try:
+            head = git(*(["-C", legacy] if legacy else []), "rev-parse", "--verify", "HEAD").decode().strip()
+        except (FileNotFoundError, subprocess.CalledProcessError):
+            head = None
     files = {}
     for name in sorted(paths):
-        path = local_file(name)
+        path = local_file(str(Path(legacy) / name) if legacy else name)
         if path.exists() and not path.is_file():
             raise ValueError(f"검증 대상은 일반 파일이어야 합니다: {name}")
         files[name] = [digest(path), path.stat().st_mode] if path.exists() else None
@@ -240,7 +245,31 @@ def record(db, job, state, stage, report):
     return state
 
 
-def execute(db, args):
+def historical(space, args):
+    """Expose pre-link jobs without changing their original IDs, evidence or approval."""
+    folder, separator, job = args.job.partition(":")
+    if not separator:
+        job = args.job
+    rows = [(name, row) for name, row in space.previous("jobs", job)
+            if not separator or name == folder]
+    if not rows:
+        if separator:
+            raise ValueError("저장소:작업ID 형식은 이전 기록 조회에만 사용하세요.")
+        return None
+    if len(rows) != 1:
+        raise ValueError("같은 ID의 이전 작업이 있습니다. 저장소:작업ID로 조회하세요.")
+    if args.action not in ("resume", "brief"):
+        raise ValueError("연결 전 기록은 읽기 전용입니다. 새 작업 ID를 사용하세요.")
+    name, row = rows[0]
+    state = json.loads(row["state"])
+    current = version(state["paths"], state.get("candidate"), legacy=name)
+    state.update(job=f"{name}:{job}", rev=row["rev"], stale=state["version"] != current,
+                 paths=[space.path(f"{name}/{p}") for p in state["paths"]])
+    result = brief(state, args.task) if args.action == "brief" else state
+    return dict(result, legacy=True, repository=name)
+
+
+def execute(db, args, space=None):
     db.execute("CREATE TABLE IF NOT EXISTS jobs (job TEXT PRIMARY KEY, rev INTEGER, state TEXT)")
     db.execute("""CREATE TABLE IF NOT EXISTS failures
                   (job TEXT, stage TEXT, attempt INTEGER, paths TEXT, id TEXT,
@@ -250,20 +279,34 @@ def execute(db, args):
         for job, rev, data in db.execute("SELECT * FROM jobs ORDER BY job"):
             state = json.loads(data)
             jobs.append({"job": job, "rev": rev, "next": state["next"], "goal": state["goal"]})
+        if space:
+            for name, row in space.previous("jobs"):
+                state = json.loads(row["state"])
+                jobs.append({"job": name + ":" + row["job"], "rev": row["rev"],
+                             "next": state["next"], "goal": state["goal"], "legacy": True})
         return jobs
     if args.action == "recall":
-        focus = [local_file(p) for p in args.paths]
+        focus = [local_file(space.path(p) if space else p) for p in args.paths]
         matches = []
         for row in db.execute("SELECT * FROM failures ORDER BY rowid DESC"):
             item = dict(row)
             item["paths"] = json.loads(item["paths"])
             if any(Path(p).is_relative_to(base) for base in focus for p in item["paths"]):
                 matches.append(item)
+        if space:
+            for name, item in space.previous("failures"):
+                item["paths"] = [space.path(f"{name}/{p}") for p in json.loads(item["paths"])]
+                if any(Path(p).is_relative_to(base) for base in focus for p in item["paths"]):
+                    matches.append(dict(item, job=name + ":" + item["job"], legacy=True))
         return matches
 
     db.execute("BEGIN IMMEDIATE")
     row = db.execute("SELECT rev,state FROM jobs WHERE job=?", (args.job,)).fetchone()
     rev, state = (row["rev"], json.loads(row["state"])) if row else (0, None)
+    if space and not row:
+        legacy = historical(space, args)
+        if legacy is not None:
+            return legacy
     if not row and args.action != "save":
         raise ValueError("저장된 작업 ID를 찾을 수 없습니다.")
     if args.action in ("resume", "brief"):
@@ -276,6 +319,10 @@ def execute(db, args):
         raise ValueError("종료된 작업입니다. 새 작업 ID를 사용하세요.")
     data = read_object(args.file)
     if args.action == "save":
+        if space:
+            data = space.prepare(data, saving=True)
+            if state and set(state["adaptive"]["repositories"]) - set(data["repositories"]):
+                raise ValueError("이전 인계의 저장소 범위를 유지하세요.")
         state = checkpoint(data, state)
     else:
         state = record(db, args.job, state, args.action, data)
@@ -301,11 +348,15 @@ def main():
         command.add_argument("--rev", type=int, required=True)
     args = parser.parse_args()
     try:
+        if hasattr(args, "file"):
+            args.file = args.file.resolve()
+        space = workspace.enter()
         if args.action == "plan":
-            result = plan(read_object(args.file))
+            data = read_object(args.file)
+            result = plan(space.prepare(data) if space else data)
         else:
             with database() as db:
-                result = execute(db, args)
+                result = execute(db, args, space)
     except (OSError, ValueError, sqlite3.Error, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(json.dumps(result, ensure_ascii=False))

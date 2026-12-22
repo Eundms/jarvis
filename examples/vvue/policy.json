@@ -1,0 +1,8 @@
+{
+  "github": {"web": "Eundms/vvue-fe-refactoring", "api": "Eundms/vvue-be-refactoring"},
+  "production": "master",
+  "integration": "develop",
+  "project": "KAN",
+  "components": {"web": "frontend", "api": "backend", "gitops": "gitops"},
+  "environments": ["staging", "seoul"]
+}

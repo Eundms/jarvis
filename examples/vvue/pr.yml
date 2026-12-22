@@ -1,0 +1,43 @@
+name: Jarvis
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+    branches: [master, develop, 'release/**']
+permissions:
+  contents: read
+  statuses: read
+jobs:
+  policy:
+    name: Jarvis branch policy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Check trusted base policy
+        env:
+          HEAD_BRANCH: ${{ github.head_ref }}
+          BASE_BRANCH: ${{ github.base_ref }}
+          SOURCE: ${{ github.event.pull_request.head.repo.full_name }}
+          REV: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$SOURCE" = "$GITHUB_REPOSITORY"
+          if ! test -f .github/jarvis/branches.py; then
+            test "$HEAD_BRANCH" = feature/KAN-258-branch-policy
+            exit 0
+          fi
+          python3 -I .github/jarvis/branches.py --policy .github/jarvis/policy.json pr "$HEAD_BRANCH" "$BASE_BRANCH"
+          if test "$BASE_BRANCH" = master; then
+            gh api "repos/$GITHUB_REPOSITORY/commits/$REV/status" --jq '.statuses[] | select(.context == "Jarvis/staging-qa") | .state' | grep -qx success
+          fi
+  tests:
+    name: Jarvis regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false

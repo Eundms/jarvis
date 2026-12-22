@@ -103,6 +103,10 @@ def previous(settings, event, args, data=None):
 def main():
     settings = json.loads((HERE / "settings.json").read_bytes())
     event, *args = sys.argv[1:]
+    updates = sys.stdin.buffer.read() if event == "pre-push" else b""
+    if "branches" in settings and event != "prepare-commit-msg":
+        import branches
+        branches.hook(settings["branches"], event, args, updates.decode())
     if event == "pre-commit":
         previous(settings, event, args)
         check_paths(git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=AMT", "-z", "--"))
@@ -114,7 +118,6 @@ def main():
         key = tickets.ticket_key(subject, jira["project"])
         tickets.validate(jira, key)
     elif event == "pre-push" and len(args) == 2:
-        updates = sys.stdin.buffer.read()
         check_push(settings, updates, args[1])
         previous(settings, event, args, updates)
     else:

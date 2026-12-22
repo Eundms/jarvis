@@ -7,6 +7,7 @@ import re
 import sqlite3
 import subprocess
 import workspace
+import promotion
 
 from activities import scenarios, validate_candidate
 from memory import version
@@ -21,13 +22,14 @@ TRANSITIONS = {
     "start": ({"approved"}, "deploying"),
     "verify": ({"deploying"}, "verified"),
     "cancel": ({"pending", "approved"}, "cancelled"),
-    "fail": ({"deploying", "verified"}, "failed"),
+    "qa-pass": ({"awaiting_qa"}, "verified"),
+    "fail": ({"deploying", "verified", "awaiting_qa"}, "failed"),
     "approve_rollback": ({"failed", "rollback_failed"}, "rollback_approved"),
     "rollback": ({"rollback_approved"}, "rolling_back"),
     "restored": ({"rolling_back"}, "rolled_back"),
     "rollback_failed": ({"rolling_back"}, "rollback_failed"),
 }
-PROMOTION = {"approve", "start", "verify"}
+PROMOTION = {"approve", "start", "verify", "qa-pass"}
 
 
 def now():
@@ -97,9 +99,12 @@ def plan(db, job, data):
         ):
             raise ValueError("이전 배포의 고정 커밋 또는 다이제스트가 필요합니다. 첫 배포는 none을 사용하세요.")
         environments.append(dict(item, state="pending"))
-    return {"job": job, "version": release["version"], "candidate": release["candidate"],
-            "paths": release["paths"], "qa": release["last_agent"], "team": DEPLOYMENT_TEAM,
-            "environments": environments, "history": [], "created": now(), "rev": 1}
+    state = {"job": job, "version": release["version"], "candidate": release["candidate"],
+             "paths": release["paths"], "qa": release["last_agent"], "team": DEPLOYMENT_TEAM,
+             "environments": environments, "history": [], "created": now(), "rev": 1}
+
+    promotion.configure(db, state, release)
+    return state
 
 
 def forward_blocker(stages, index, outdated):
@@ -147,10 +152,15 @@ def record(db, job, state, event):
     if stage["state"] not in allowed:
         raise ValueError(f"{stage['name']}의 현재 상태({stage['state']})에서 {action}을 기록할 수 없습니다.")
     if action in PROMOTION:
+        promotion.guard(state, index, event)
+        if action == "verify" and "policy" in state and index == 0:
+            target = "awaiting_qa"
+        if action == "qa-pass":
+            required.update({"acceptance", "regression"})
         blocker = forward_blocker(stages, index, stale(state))
         if blocker:
             raise ValueError(blocker)
-    if action in {"start", "verify"}:
+    if action in {"start", "verify", "qa-pass"}:
         required.add("candidate")
         if event.get("candidate") != state["candidate"]:
             raise ValueError("현장의 배포 후보가 QA를 통과한 후보와 다릅니다.")
@@ -163,6 +173,11 @@ def record(db, job, state, event):
         require_text(event, "health")
     if set(event) != required:
         raise ValueError(f"{action}에 허용된 항목을 확인하세요. {', '.join(sorted(required))}")
+    if action == "fail" and index == 0 and "policy" in state:
+        production = stages[1]
+        if production["state"] not in {"pending", "approved", "cancelled"}:
+            raise ValueError("운영 단계의 실패 및 복구 절차를 사용하세요.")
+        production["state"] = "cancelled"
     if action == "start":
         check_start(db, job, state, event)
     state["rev"] += 1
@@ -226,7 +241,7 @@ def main():
         workspace.enter()
         with database() as db:
             result = execute(db, args)
-    except (OSError, ValueError, sqlite3.Error, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, KeyError, sqlite3.Error, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=False))
 

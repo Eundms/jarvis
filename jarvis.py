@@ -215,6 +215,7 @@ def main():
         if name in ("init", "update"):
             cmd.add_argument("--flow", help="플로우 이름")
         if name == "install-hooks":
+            cmd.add_argument("--branches", action="store_true", help="프로젝트의 .jarvis/policy.json 적용")
             cmd.add_argument("--gitleaks", metavar="PATH")
             cmd.add_argument("--config", type=Path)
             auth = cmd.add_mutually_exclusive_group()
@@ -233,6 +234,10 @@ def main():
         elif args.command == "install-hooks":
             from jarvis_gitleaks import install as install_hooks
             install_hooks(project, args.gitleaks, args.config, args.jira_reader, args.jira_rest)
+            if args.branches:
+                sys.path.insert(0, str(source / "shared/skills/jarvis-workflow/scripts"))
+                from jarvis_gitleaks import enable_branches
+                enable_branches(project)
         elif args.command in ("init", "update"):
             install(source, project, args.flow, update=args.command == "update")
         elif args.command == "doctor":

@@ -1,0 +1,19 @@
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Use a Maven Central mirror before the shared runner fallback
+        run: |
+          cat > "$RUNNER_TEMP/central.gradle" <<'GRADLE'
+          beforeSettings { settings ->
+            settings.pluginManagement.repositories {
+              maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              gradlePluginPortal()
+            }
+            settings.dependencyResolutionManagement.repositories {
+              maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+            }
+          }
+          GRADLE
+          bash gradlew --no-daemon --max-workers=2 -I "$RUNNER_TEMP/central.gradle" test

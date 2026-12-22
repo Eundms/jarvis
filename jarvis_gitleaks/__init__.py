@@ -78,6 +78,24 @@ def managed_files():
             for name in ("gate.py", "tickets.py")}
 
 
+def enable_branches(project):
+    from branches import policy
+    dest = project / ".git/jarvis-gitleaks"
+    settings = json.loads((dest / "settings.json").read_bytes())
+    rules = policy(project / ".jarvis/policy.json")
+    if not settings["jira"] or settings["jira"]["project"] != rules["project"]:
+        raise ValueError("브랜치 정책은 동일 프로젝트의 Jira 훅을 설치한 뒤 활성화하세요.")
+    script = SOURCE.parent / "shared/skills/jarvis-workflow/scripts/branches.py"
+    target = dest / "branches.py"
+    if target.is_symlink() or (target.exists() and hashlib.sha256(target.read_bytes()).hexdigest()
+                               != settings.get("branch_checksum")):
+        raise ValueError("설치된 브랜치 검사기의 로컬 변경을 확인하세요.")
+    data = script.read_bytes()
+    replace_file(target, data)
+    settings.update(branches=rules, branch_checksum=hashlib.sha256(data).hexdigest())
+    replace_file(dest / "settings.json", (json.dumps(settings) + "\n").encode())
+
+
 def install(project, binary=None, rules_file=None, jira_reader=None, jira_rest=False):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(project), *args], text=True).rstrip("\n")

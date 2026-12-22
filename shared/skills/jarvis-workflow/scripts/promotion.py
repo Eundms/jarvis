@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 
 from branches import VERSION, check, policy
+from release_scope import qa_config
 
 POLICY = Path(".jarvis/policy.json")
 
@@ -13,8 +14,9 @@ def configure(db, state, release):
         return
     p = policy(POLICY)
     stages = [s["name"] for s in state["environments"]]
-    check(stages == p["environments"] and len(stages) == 2 and stages[0] == "staging",
-          "Staging 검증 후 지정된 운영 환경으로만 승격할 수 있습니다.")
+    qa_config(p)
+    check(stages == p["environments"],
+          "설정한 QA 검증 후 지정된 운영 환경으로만 승격할 수 있습니다.")
     candidate = state["candidate"]
     version, rc = candidate["product_version"], candidate["rc"]
     check(re.fullmatch(VERSION, version) and re.fullmatch(re.escape(version) + r"-rc\.[1-9][0-9]*", rc),
@@ -30,7 +32,7 @@ def configure(db, state, release):
             continue
         first, last = other["environments"]
         check(first["state"] in {"failed", "cancelled", "rolled_back"} or
-              last["state"] in {"verified", "cancelled", "rolled_back"}, "다른 후보가 Staging을 점유하고 있습니다.")
+              last["state"] in {"verified", "cancelled", "rolled_back"}, "다른 후보가 QA 환경을 점유하고 있습니다.")
         old = other["candidate"]
         if old["product_version"] == version:
             check(last["state"] not in {"verified", "rolled_back"} and
@@ -53,13 +55,19 @@ def guard(state, index, event):
         import release_ops
         space = workspace.current()
         check(space, "등록된 워크스페이스가 필요합니다.")
-        release_ops.check_staging(space, state["policy"], state["candidate"])
+        if qa_config(state["policy"])["provider"] != "github-actions" or event["action"] not in {"approve", "start"} or index == 1:
+            evidence = release_ops.check_staging(space, state["policy"], state["candidate"])
+            if evidence:
+                if "qa_checks" in state:
+                    check(state["qa_checks"] == evidence, "CI 검증 실행 변경, 재검증 필요")
+                state["qa_checks"] = evidence
         release_ops.verify_sources(space, state["policy"], state["candidate"],
-                                   production=index == 1 and event["action"] in {"start", "verify"})
+                                   production=index == 1 and event["action"] in {"start", "verify"},
+                                   applied=index == 1 and event["action"] == "verify")
     if index == 1:
-        check(state["environments"][0]["state"] == "verified", "Staging QA가 필요합니다.")
+        check(state["environments"][0]["state"] == "verified", "독립 QA가 필요합니다.")
     if event["action"] == "qa-pass":
-        check(index == 0, "Staging에서만 QA를 판정합니다.")
+        check(index == 0, "QA 환경에서만 QA를 판정합니다.")
         actor = event["actor"].strip().casefold()
         excluded = state["participants"] + [e["actor"] for e in state["history"] if e["action"] == "start"]
         check(actor not in {a.strip().casefold() for a in excluded}, "개발·배포 참여자와 독립된 QA가 필요합니다.")

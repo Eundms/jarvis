@@ -1,8 +1,25 @@
 {
-  "github": {"web": "Eundms/vvue-fe-refactoring", "api": "Eundms/vvue-be-refactoring"},
+  "github": {
+    "web": "Eundms/vvue-fe-refactoring",
+    "api": "Eundms/vvue-be-refactoring"
+  },
   "production": "master",
   "integration": "develop",
   "project": "KAN",
-  "components": {"web": "frontend", "api": "backend", "gitops": "gitops"},
-  "environments": ["staging", "seoul"]
+  "components": {
+    "web": "frontend",
+    "api": "backend",
+    "gitops": "gitops"
+  },
+  "environments": [
+    "ci",
+    "seoul"
+  ],
+  "deployment_record": "seoul-release.json",
+  "qa": {
+    "provider": "github-actions",
+    "workflow": ".github/workflows/jarvis.yml",
+    "job": "Jarvis regression"
+  },
+  "image_source": "local"
 }

@@ -14,4 +14,4 @@ description: GitHub의 대상 브랜치 보호와 규칙 세트를 조사하고 
 
 ## 정책을 사용하는 워크스페이스
 
-[브랜치와 릴리즈 실행 절차](../jarvis-workflow/references/release-flow.md)에 따라 사전 검사와 Staging 인수 QA를 구분한다. 등록된 후보의 SHA와 이미지 다이제스트가 변경되면 새 RC로 다시 검증한다.
+[브랜치와 릴리즈 실행 절차](../jarvis-workflow/references/release-flow.md)에 따라 사전 검사와 선택한 환경의 인수 QA를 구분한다. 등록된 후보의 SHA와 이미지 다이제스트가 변경되면 새 RC로 다시 검증한다.

@@ -25,5 +25,7 @@ jobs:
           tar -xzf "$archive" gitleaks
           ./gitleaks version
           echo "GITLEAKS_BIN=$RUNNER_TEMP/gitleaks" >> "$GITHUB_ENV"
+      - name: Install GitOps YAML reader
+        run: python3 -m pip install --only-binary=PyYAML PyYAML==6.0.3
       - name: Run CLI, workflow and Git hook tests
         run: python3 -B -m unittest discover -s tests -v

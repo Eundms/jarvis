@@ -293,4 +293,8 @@ $jarvis-workflow LOCAL-1 작업을 중단한 지점부터 이어서 마무리해
 
 워크스페이스와 각 앱에 설정을 `.jarvis/policy.json`으로 설치하고 앱 루트마다 `./jarvis install-hooks 경로 --branches`를 실행한다. Jira 검사기와 Gitleaks가 필요하다. 정책을 사용하지 않는 프로젝트는 기존 절차를 유지한다. GitHub 보호 규칙은 별도 적용한다. VVUE의 PR 검사 파일은 공통 pr.yml과 각 앱의 steps를 순서대로 연결하고 branches.py와 policy.json을 .github/jarvis에 둔다. 최초 설치 예외는 기존 정책 파일이 없는 기준 브랜치에서만 사용한다.
 
-VVUE에서는 신뢰된 워크스페이스에서 `python3 .jarvis/promote.py REL-130 2 observed.json /path/to/isolated-gitops`를 실행한다. PyYAML, Helm, 로그인한 regctl과 별도의 깨끗한 기준 커밋 복제본이 필요하다. 이 명령은 begin을 포함하며 두 이미지의 소스 라벨과 다이제스트를 확인하고 복사한 뒤 대상 values만 준비한다. GitOps push, 실제 동기화 확인과 verify는 권한이 분리된 절차로 수행한다. 운영 배포에 기존 재빌드 작업을 사용하지 않는다.
+VVUE에서는 신뢰된 워크스페이스에서 `python3 .jarvis/promote.py REL-130 2 observed.json /path/to/isolated-gitops`를 실행한다. PyYAML, Helm, 로그인한 regctl과 별도의 깨끗한 기준 커밋 복제본이 필요하다. 이 명령은 begin을 포함하며 변경된 이미지의 소스 라벨과 다이제스트를 확인하고 복사한 뒤 대상 values만 준비한다. GitOps push, 실제 동기화 확인과 verify는 권한이 분리된 절차로 수행한다. 운영 배포에 기존 재빌드 작업을 사용하지 않는다.
+
+### 프로젝트별 릴리즈 매니저
+
+워크스페이스에서 `python3 -B .agents/skills/jarvis-workflow/scripts/release_ops.py plan 0.2.0`으로 변경·유지 대상과 차단 사유를 확인한다. [설정과 실행 예시](shared/skills/jarvis-workflow/references/release-flow.md)에 따라 GitOps, GitHub Actions, 외부 QA 중 하나를 선택한다. VVUE 기본값은 ci → seoul이며 운영 이력 파일과 PyYAML, GitHub CLI가 필요하다. 기본 GitHub 검사 이름은 기존 보호 정책과 호환된다.

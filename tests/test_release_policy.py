@@ -11,6 +11,9 @@ sys.path.insert(0, str(ROOT / "shared/skills/jarvis-workflow/scripts"))
 import branches
 
 P = branches.policy(ROOT / "examples/vvue/policy.json")
+P.pop("deployment_record")
+P.pop("qa")
+P["environments"] = ["staging","seoul"]
 
 
 class BranchPolicy(unittest.TestCase):
@@ -105,6 +108,10 @@ class RealBranches(unittest.TestCase):
             path = root / "apps/environments/staging"
             path.mkdir(parents=True)
             (path / "values.yaml").write_text("host: staging.example.invalid")
+            prod = root / "apps/environments/seoul"
+            prod.mkdir()
+            (prod / "values.yaml").write_text(json.dumps({k: {"image": {"digest": "sha256:" + c*64}}
+                                                          for k,c in [("web","c"),("api","d")]}))
             run("add","apps")
             run("commit","-m","test")
             run("branch","develop")
@@ -118,12 +125,17 @@ class RealBranches(unittest.TestCase):
                     cmd += ["--deployed","v1.0.0"]
                 subprocess.run(cmd, cwd=root, check=True, capture_output=True)
                 self.assertEqual(run("-C",f"work{n}","branch","--show-current"),branch)
+            for i in (1, 2):
+                (root/f"work{i}"/"change").write_text("change")
+                run("-C", f"work{i}", "add", "change")
+                run("-C", f"work{i}", "commit", "-m", "[KAN-2] update")
             space = SimpleNamespace(root=root, members={k:"." for k in P["components"].values()})
             images = dict(web="sha256:"+"c"*64,api="sha256:"+"d"*64)
             rc = release_ops.make_candidate(space,P,"1.2.0",1,images,{})
             release_ops.verify_sources(space,P,rc)
-            release_ops.verify_sources(space,P,rc,production=True)
-            with self.assertRaisesRegex(ValueError,"Staging"):
+            with self.assertRaisesRegex(ValueError,"병합"):
+                release_ops.verify_sources(space,P,rc,production=True)
+            with self.assertRaisesRegex(ValueError,"staging"):
                 release_ops.check_staging(space,P,rc)
             fix = release_ops.make_candidate(space,P,"1.0.1",1,images,{"api":"hotfix/KAN-2-api"})
             release_ops.verify_sources(space,P,fix)
